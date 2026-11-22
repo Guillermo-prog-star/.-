@@ -238,6 +238,14 @@ export const routes: Routes = [
           .then(m => m.FamilyJourneyPageComponent)
       },
 
+      // ── Qué me toca (Ahora / Esta semana / En espera) ────────────────
+      {
+        path: 'agenda',
+        title: 'Qué me toca',
+        loadComponent: () => import('./features/agenda/family-agenda-page.component')
+          .then(m => m.FamilyAgendaPageComponent)
+      },
+
       // ── Sprint Familiar ──────────────────────────────────────────────
       {
         path: 'sprint',

@@ -30,7 +30,7 @@ if-full/
 │   │   ├── domain/           # Entidades JPA + Repositorios (NO tocar sin migración)
 │   │   ├── config/           # Spring Security, RabbitMQ, WebSocket, OpenAPI
 │   │   ├── common/           # SecurityValidator, EventPublisher, FamilyEventListener
-│   │   └── [44 módulos]/     # Ver mapa de módulos abajo
+│   │   └── [45 módulos]/     # Ver mapa de módulos abajo
 │   ├── src/test/             # ~199 clases de test (JUnit 5 + Mockito strict)
 │   └── src/main/resources/
 │       └── db/migration/     # Migraciones Flyway V1–V116 (114 archivos; faltan V61, V88)
@@ -47,7 +47,7 @@ if-full/
 
 ---
 
-## Mapa de módulos backend (44 módulos)
+## Mapa de módulos backend (45 módulos)
 
 ### Núcleo familiar
 | Módulo | Responsabilidad principal |
@@ -105,6 +105,7 @@ if-full/
 | `participation` | ParticipationService — gamificación y participación |
 | `feedback` | FeedbackService — feedback de miembros |
 | `myspace` | Espacio personal de cada miembro |
+| `agenda` | FamilyAgendaService — vista "Qué me toca" (Ahora / Esta semana / En espera) sobre misiones del sprint activo y tareas con fecha de planes aceptados; solo lectura, `GET /api/families/{id}/agenda` (ver `docs/metodo-cotidiano-familiar.md`) |
 
 ### Analytics e Inteligencia
 | Módulo | Responsabilidad principal |

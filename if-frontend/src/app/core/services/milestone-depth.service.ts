@@ -20,6 +20,7 @@ const ROUTE_MIN_MILESTONE: Record<string, string> = {
   '/smff': 'M3',
   '/transformation/adaptive': 'M6',
   // Crecer
+  '/agenda': 'M1',
   '/sprint': 'M1',
   '/logbook': 'M1',
   '/transformation/weekly-plan': 'M1',

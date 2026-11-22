@@ -201,6 +201,10 @@ import { filter } from 'rxjs/operators';
         <!-- ── BLOQUE 4: TRANSFORMACIÓN DIARIA — Naranja (acción) ── -->
         <div class="nav-section nav-section--family">
           <div class="section-label">TRANSFORMACIÓN DIARIA</div>
+          <a routerLink="/agenda" class="nav-item" routerLinkActive="active">
+            <span class="nav-icon">✅</span><span class="nav-text">Qué me toca</span>
+            @if (isGrowing('/agenda')) { <span class="nav-growing" [title]="growingTooltip('/agenda')">🌱</span> }
+          </a>
           <a routerLink="/sprint" class="nav-item nav-sprint" routerLinkActive="active">
             <span class="nav-icon">⚡</span><span class="nav-text">Sprint Familiar</span>
             @if (isGrowing('/sprint')) { <span class="nav-growing" [title]="growingTooltip('/sprint')">🌱</span> }

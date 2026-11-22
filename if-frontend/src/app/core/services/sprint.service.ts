@@ -1,5 +1,7 @@
 import { AttemptStatus } from '../../../domain/constants/attemptStatusDomain';
-import { MissionStatus } from '../../../domain/constants/missionStatusDomain';
+import {
+  MissionAcceptance, MissionAcceptanceOverall, MissionParticipant, MissionStatus
+} from '../../../domain/constants/missionStatusDomain';
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
@@ -11,6 +13,9 @@ export interface SprintMission {
   description: string;
   status: string;
   completedAt: string | null;
+  /** ADR-019: NONE si no hay participantes declarados. */
+  acceptance?: MissionAcceptanceOverall;
+  participants?: MissionParticipant[];
 }
 
 export interface SprintDaily {
@@ -116,6 +121,20 @@ export class SprintService {
 
   setMissionStatus(sprintId: number, missionId: number, status: MissionStatus): Observable<Sprint> {
     return this.http.put<any>(`${this.base()}/${sprintId}/missions/${missionId}/status`, { status })
+      .pipe(map(r => r.data));
+  }
+
+  /** ADR-019: propone participantes (reemplaza el conjunto; los nuevos entran sin responder). */
+  setParticipants(sprintId: number, missionId: number, memberIds: number[]): Observable<Sprint> {
+    return this.http.put<any>(`${this.base()}/${sprintId}/missions/${missionId}/participants`, { memberIds })
+      .pipe(map(r => r.data));
+  }
+
+  /** ADR-019: cada persona responde por su participación (o se registra lo que dijo alguien sin cuenta). */
+  respondParticipation(sprintId: number, missionId: number, memberId: number,
+                       acceptance: Exclude<MissionAcceptance, 'PROPOSED'>): Observable<Sprint> {
+    return this.http.put<any>(
+      `${this.base()}/${sprintId}/missions/${missionId}/participants/${memberId}/response`, { acceptance })
       .pipe(map(r => r.data));
   }
 

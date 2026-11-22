@@ -1,4 +1,4 @@
-import { MissionStatus } from '../../../domain/constants/missionStatusDomain';
+import { MissionAcceptanceOverall, MissionParticipant, MissionStatus } from '../../../domain/constants/missionStatusDomain';
 
 import { AttemptStatus } from '../../../domain/constants/attemptStatusDomain';
 export interface CreateSprintRequest {
@@ -37,6 +37,9 @@ export interface SprintMissionResponse {
   description: string;
   status: MissionStatus;
   completedAt?: string;
+  /** ADR-019: NONE si no hay participantes declarados. */
+  acceptance?: MissionAcceptanceOverall;
+  participants?: MissionParticipant[];
 }
 
 export interface SprintDailyResponse {

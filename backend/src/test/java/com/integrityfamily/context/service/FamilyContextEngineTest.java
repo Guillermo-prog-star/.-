@@ -41,6 +41,7 @@ class FamilyContextEngineTest {
     @Mock FamilyLogbookRepository               logbookRepository;
     @Mock CriticalDayRepository                 crisisRepository;
     @Mock FamilySprintRepository                sprintRepository;
+    @Mock SprintMissionParticipantRepository    participantRepository;
     @Mock FamilyRitualRepository                ritualRepository;
     @Spy  ObjectMapper                          objectMapper = new ObjectMapper();
 
@@ -461,6 +462,49 @@ class FamilyContextEngineTest {
             assertThat(block).contains("MEJORANDO");
             assertThat(block).contains("Racha actual: 5 días");
             assertThat(block).contains("Sin actividad: 1 días");
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // sprintProgress (ADR-019: aceptación por participante)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("sprintProgress")
+    class SprintProgress {
+
+        private SprintMission mission(long id, String status) {
+            return SprintMission.builder().id(id).description("m" + id).status(status).build();
+        }
+
+        @Test
+        @DisplayName("una misión propuesta y no aceptada por todos no entra al denominador")
+        void unacceptedMissionIsExcluded() {
+            SprintMission done = mission(1L, "COMPLETED");
+            SprintMission proposed = mission(2L, "PENDING");
+            SprintMission pending = mission(3L, "PENDING");
+            FamilySprint sprint = FamilySprint.builder().id(50L)
+                    .missions(new java.util.ArrayList<>(List.of(done, proposed, pending))).build();
+            when(sprintRepository.findActiveSprintForFamily(FAM)).thenReturn(Optional.of(sprint));
+            when(participantRepository.findBySprintId(50L)).thenReturn(List.of(
+                    SprintMissionParticipant.builder().mission(proposed).acceptance(MissionAcceptance.PROPOSED).build()));
+
+            // 1 completada de 2 comprometidas (la propuesta queda fuera) → 50 %, no 33 %
+            assertThat(engine.compute(FAM, false).sprintProgress()).isEqualTo(50.0);
+        }
+
+        @Test
+        @DisplayName("una misión aceptada por todos cuenta como cualquier otra")
+        void acceptedMissionCounts() {
+            SprintMission done = mission(1L, "COMPLETED");
+            SprintMission accepted = mission(2L, "PENDING");
+            FamilySprint sprint = FamilySprint.builder().id(50L)
+                    .missions(new java.util.ArrayList<>(List.of(done, accepted))).build();
+            when(sprintRepository.findActiveSprintForFamily(FAM)).thenReturn(Optional.of(sprint));
+            when(participantRepository.findBySprintId(50L)).thenReturn(List.of(
+                    SprintMissionParticipant.builder().mission(accepted).acceptance(MissionAcceptance.ACCEPTED).build()));
+
+            assertThat(engine.compute(FAM, false).sprintProgress()).isEqualTo(50.0);
         }
     }
 }

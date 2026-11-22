@@ -99,13 +99,18 @@
           <span class="sb-progress-text" *ngIf="missionCounts().changed || missionCounts().postponed">
             · {{ missionCounts().changed }} cambiadas por acuerdo · {{ missionCounts().postponed }} pospuestas (no son incumplimiento)
           </span>
+          <span class="sb-progress-text" *ngIf="missionCounts().proposed">
+            · {{ missionCounts().proposed }} propuestas sin aceptar por todos (aún no son compromiso)
+          </span>
         </div>
 
         <!-- Lista de misiones -->
         <ul class="sb-missions">
           <li *ngFor="let m of s.missions; trackBy: trackByMission"
               class="sb-mission" [class.done]="m.status === 'COMPLETED'"
-              (click)="s.status === 'ACTIVE' && toggle(m.id)">
+              [class.proposed]="!isMissionActive(m)"
+              [attr.title]="!isMissionActive(m) ? 'Se podrá marcar como cumplida cuando todos acepten' : null"
+              (click)="s.status === 'ACTIVE' && isMissionActive(m) && toggle(m.id)">
             <div class="sb-check-box" [class.checked]="m.status === 'COMPLETED'">
               <ng-container *ngIf="m.status === 'COMPLETED'">✓</ng-container>
             </div>
@@ -125,6 +130,15 @@
             <span *ngIf="m.completedAt" class="sb-mission-date">
               {{ m.completedAt | date:'d MMM':'':'es-CO' }}
             </span>
+            <app-mission-participants
+                [participants]="m.participants ?? []"
+                [overall]="m.acceptance"
+                [members]="members()"
+                [currentMemberId]="currentMemberId()"
+                [editable]="s.status === 'ACTIVE' && m.status !== 'COMPLETED'"
+                (participantsChange)="setParticipants(m.id, $event)"
+                (respond)="respondParticipation(m.id, $event)">
+            </app-mission-participants>
           </li>
         </ul>
 

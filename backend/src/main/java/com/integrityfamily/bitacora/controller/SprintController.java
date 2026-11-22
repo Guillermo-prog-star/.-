@@ -1,6 +1,7 @@
 package com.integrityfamily.bitacora.controller;
 
 import com.integrityfamily.bitacora.dto.SprintDtos.*;
+import com.integrityfamily.bitacora.service.MissionParticipationService;
 import com.integrityfamily.bitacora.service.SprintService;
 import com.integrityfamily.common.dto.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -8,6 +9,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.Principal;
 import java.util.List;
 
 @RestController
@@ -17,6 +19,7 @@ import java.util.List;
 public class SprintController {
 
     private final SprintService sprintService;
+    private final MissionParticipationService participationService;
 
     @GetMapping("/active")
     @Operation(summary = "Obtener el sprint activo de la familia")
@@ -56,6 +59,33 @@ public class SprintController {
             @RequestBody UpdateMissionStatusRequest request
     ) {
         return ApiResponse.ok(sprintService.setMissionStatus(sprintId, missionId, request.status()));
+    }
+
+    @PutMapping("/{sprintId}/missions/{missionId}/participants")
+    @Operation(summary = "Proponer los participantes de una misión (ADR-019)",
+            description = "Reemplaza el conjunto. Los nuevos entran como PROPOSED; proponer no compromete a nadie.")
+    public ApiResponse<SprintResponse> setMissionParticipants(
+            @PathVariable Long sprintId,
+            @PathVariable Long missionId,
+            @RequestBody SetMissionParticipantsRequest request,
+            Principal principal
+    ) {
+        participationService.setParticipants(sprintId, missionId, request.memberIds(), principal);
+        return ApiResponse.ok(sprintService.getSprint(sprintId));
+    }
+
+    @PutMapping("/{sprintId}/missions/{missionId}/participants/{memberId}/response")
+    @Operation(summary = "Aceptar o rechazar una participación (ADR-019)",
+            description = "Cada persona responde por la suya. Solo se registra por otra persona si no tiene cuenta (TOLD_BY_OTHER).")
+    public ApiResponse<SprintResponse> respondParticipation(
+            @PathVariable Long sprintId,
+            @PathVariable Long missionId,
+            @PathVariable Long memberId,
+            @RequestBody RespondParticipationRequest request,
+            Principal principal
+    ) {
+        participationService.respond(sprintId, missionId, memberId, request.acceptance(), principal);
+        return ApiResponse.ok(sprintService.getSprint(sprintId));
     }
 
     @PostMapping("/{sprintId}/dailies")

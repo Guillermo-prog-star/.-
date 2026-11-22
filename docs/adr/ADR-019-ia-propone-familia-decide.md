@@ -2,7 +2,9 @@
 
 ## Estado
 
-Propuesto (2026-11-15). Pendiente de aprobación antes de tocar código o crear la migración.
+Aprobado (2026-11-22). **Punto 3 aplicado** (V116, ver "Implementación del
+punto 3" al final). Los puntos 1, 2 y 4 quedan aprobados como reglas de diseño;
+no tienen código propio en este corte.
 
 ## Contexto
 
@@ -173,3 +175,55 @@ cuatro propiedades verificables:
 La comparación de interés es la propuesta por la propia propuesta: un flujo
 guiado **sin** IA frente al asistente. Si el asistente no reduce la carga de
 recorrer el ciclo, no se justifica su costo.
+
+## Implementación del punto 3 (2026-11-22)
+
+**Esquema:** `V116__sprint_mission_participants.sql`, tal como la tabla del
+punto 3, más `created_at` y la unicidad `uk_mission_participant(mission_id,
+member_id)`. `member_id` también tiene `ON DELETE CASCADE`; `recorded_by_member_id`
+usa `ON DELETE SET NULL`. Verificado contra el esquema de Flyway puro
+(`ddl-auto=none`) en `MissionParticipantSchemaIntegrationTest` (MySQL real).
+
+**Dominio:** `MissionAcceptance` (`PROPOSED`/`ACCEPTED`/`DECLINED`) y su
+agregado `MissionAcceptance.Overall` (`NONE` sin participantes, `DECLINED` si
+alguien no aceptó, `PROPOSED` si falta alguien, `ACCEPTED` si todos aceptaron).
+Una misión es **activa** con `NONE` o `ACCEPTED`.
+
+**Endpoints** (`SprintController`, ambos devuelven el sprint completo):
+
+- `PUT /api/sprints/{sprintId}/missions/{missionId}/participants` — reemplaza
+  el conjunto. Los nuevos entran en `PROPOSED`; los que siguen conservan su
+  respuesta; los retirados se borran.
+- `PUT /api/sprints/{sprintId}/missions/{missionId}/participants/{memberId}/response`
+  — `ACCEPTED` o `DECLINED`.
+
+**Decisiones tomadas al implementar:**
+
+1. **Registrar por otro solo para quien no puede iniciar sesión.** "Sin
+   cuenta" = miembro sin email (V6 dejó `email` nullable; el principal se
+   resuelve por email, así que esa persona no puede responder sola). Por un
+   miembro con cuenta nadie más puede responder (403). La respuesta propia
+   queda `OBSERVED`; la registrada por otro, `TOLD_BY_OTHER` con el autor real
+   resuelto del principal. La respuesta expone `hasAccount` para que la UI
+   decida qué botones ofrecer.
+2. **Completar exige aceptación.** `toggleMission` y `setMissionStatus(COMPLETED)`
+   devuelven 409 `MISSION_NOT_ACCEPTED` si la misión no está activa.
+   `CHANGED_BY_AGREEMENT`, `POSTPONED` y `PENDING` siguen permitidos: son la
+   salida natural de un `DECLINED`.
+3. **Fuera del cumplimiento.** Una misión no activa no entra al denominador
+   en `consistencyScore`, en el progreso de `FamilyContextEngine` ni en el
+   porcentaje del frontend (`countMissions` la cuenta como `proposed`). El
+   prompt de retrospectiva la marca como "nunca llegó a ser un compromiso".
+4. **Solo con sprint activo y misión no completada** se pueden cambiar
+   participantes o respuestas (409 `SPRINT_NOT_ACTIVE` /
+   `MISSION_ALREADY_COMPLETED`).
+5. **UI:** `MissionParticipantsComponent` (compartido) en `sprint-board-page`
+   y en la bitácora familiar. Muestra cada participante con su respuesta,
+   "Acepto / No acepto" para la propia y "Dijo que sí / Dijo que no" para
+   quien no tiene cuenta. Rechazar está al mismo nivel que aceptar (ver
+   Consecuencias: que no se vuelva un trámite).
+
+**Candidato, no implementado:** recuperar un acuerdo previo (una misión
+aceptada en un sprint anterior) como punto de partida de una nueva propuesta.
+Requiere decidir qué se copia y si la aceptación anterior caduca; queda para
+otro ADR.

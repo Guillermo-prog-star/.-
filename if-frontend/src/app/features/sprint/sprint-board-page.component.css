@@ -105,13 +105,15 @@
 /* Missions */
 .sb-missions { list-style: none; padding: 0; margin: 0 0 1.25rem; display: flex; flex-direction: column; gap: 0.5rem; }
 .sb-mission {
-  display: flex; align-items: center; gap: 0.75rem;
+  display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
   background: #0f172a; border: 1px solid #334155;
   border-radius: 8px; padding: 0.625rem 0.875rem;
   cursor: pointer; transition: border-color 0.2s;
 }
 .sb-mission:hover { border-color: #6366f1; }
 .sb-mission.done { opacity: 0.65; }
+.sb-mission.proposed { border-style: dashed; cursor: default; }
+.sb-mission.proposed:hover { border-color: #334155; }
 .sb-check-box {
   width: 20px; height: 20px; border-radius: 5px; flex-shrink: 0;
   border: 2px solid #334155; background: transparent;

@@ -32,6 +32,7 @@ public class FamilyContextEngine {
     private final FamilyLogbookRepository           logbookRepository;
     private final CriticalDayRepository             crisisRepository;
     private final FamilySprintRepository            sprintRepository;
+    private final SprintMissionParticipantRepository participantRepository;
     private final FamilyRitualRepository            ritualRepository;
     private final ObjectMapper objectMapper;
 
@@ -188,9 +189,12 @@ public class FamilyContextEngine {
                     .map(sprint -> {
                         List<SprintMission> missions = sprint.getMissions();
                         if (missions.isEmpty()) return null;
-                        // Cambiadas por acuerdo y pospuestas no cuentan como incumplimiento.
-                        long done = missions.stream().filter(m -> SprintMissionStatus.COMPLETED.is(m.getStatus())).count();
-                        long committed = missions.stream().filter(m -> SprintMissionStatus.countsAsCommitted(m.getStatus())).count();
+                        // Cambiadas por acuerdo, pospuestas y no aceptadas por todos sus
+                        // participantes (ADR-019) no cuentan como incumplimiento.
+                        Map<Long, MissionAcceptance.Overall> acceptance = MissionAcceptance.overallByMission(
+                                participantRepository.findBySprintId(sprint.getId()));
+                        long done = missions.stream().filter(m -> MissionAcceptance.countsAsCompleted(m, acceptance)).count();
+                        long committed = missions.stream().filter(m -> MissionAcceptance.countsAsCommitted(m, acceptance)).count();
                         if (committed == 0) return null;
                         return (double) done / committed * 100.0;
                     }).orElse(null);

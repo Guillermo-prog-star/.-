@@ -26,7 +26,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -35,30 +34,26 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 /**
- * ADR-020 — reproducción de la falla 2 ("aislamiento aparente") contra MySQL real.
+ * ADR-020, corte C — criterio de aceptación contra MySQL real.
  *
- * Un paso cuyo colaborador {@code @Transactional} (REQUIRED) lanza marca la transacción
- * compartida de finalize() como rollback-only. El pipeline del corte B captura la excepción,
- * pero el commit lanza {@code UnexpectedRollbackException} y se pierde TODO: los pasos sanos
- * y el propio diagnóstico.
+ * Antes del corte C (falla 2): un paso cuyo colaborador {@code @Transactional} (REQUIRED)
+ * lanzaba marcaba rollback-only la transacción compartida de finalize(); el commit lanzaba
+ * {@code UnexpectedRollbackException} y se perdía todo, diagnóstico incluido.
  *
- * Este test fija el comportamiento ACTUAL (falla 2 presente). Es el criterio de aceptación
- * del corte C: cuando se implemente, se invierten las aserciones (commit sin excepción, pasos
- * vecinos y diagnóstico confirmados, el paso fallido sin rastro).
- *
- * Se descartó resolverlo con un savepoint por paso (PROPAGATION_NESTED), ver ADR-020,
- * "Alternativa descartada".
+ * Con el corte C los pasos corren tras el commit, cada uno en REQUIRES_NEW: el commit de
+ * finalize() no lanza, el diagnóstico y los pasos sanos se confirman, y el paso fallido no
+ * deja rastro (ni su fila nueva ni su cambio sucio sobre la evaluación).
  */
 @Tag("integration")
 @SpringBootTest
 @ActiveProfiles("integration-test")
-@DisplayName("ADR-020 falla 2: un paso que falla revierte el diagnóstico completo (MySQL real)")
-class PostFinalizationRollbackOnlyIntegrationTest {
+@DisplayName("ADR-020 C: un paso que falla no revierte el diagnóstico ni a sus vecinos (MySQL real)")
+class PostFinalizationIsolationIntegrationTest {
 
-    private static final String DB = "integrity_family_falla2_test";
+    private static final String DB = "integrity_family_postfinal_test";
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
@@ -144,16 +139,17 @@ class PostFinalizationRollbackOnlyIntegrationTest {
     }
 
     @Test
-    @DisplayName("Paso fallido entre dos sanos: el commit lanza UnexpectedRollbackException y no se confirma nada")
-    void aFailingStepRollsBackTheWholeFinalization() {
+    @DisplayName("Paso fallido entre dos sanos: commit limpio, diagnóstico y vecinos confirmados, fallido sin rastro")
+    void aFailingStepIsIsolatedFromNeighboursAndFromTheDiagnosis() {
         String suffix = String.valueOf(System.nanoTime());
-        String codeA = "F2-A-" + suffix, codeB = "F2-B-" + suffix, codeC = "F2-C-" + suffix;
+        String codeA = "PF-A-" + suffix, codeB = "PF-B-" + suffix, codeC = "PF-C-" + suffix;
         Long[] evaluationId = new Long[1];
 
         TransactionTemplate outer = new TransactionTemplate(txManager);
 
-        assertThatThrownBy(() -> outer.executeWithoutResult(status -> {
-            Family owner = familyRepository.save(family("Familia dueña", "F2-OWNER-" + suffix));
+        // Antes del corte C este commit lanzaba UnexpectedRollbackException
+        assertThatCode(() -> outer.executeWithoutResult(status -> {
+            Family owner = familyRepository.save(family("Familia dueña", "PF-OWNER-" + suffix));
             Evaluation evaluation = Evaluation.builder()
                     .family(owner)
                     .status(EvaluationStatus.FINALIZED)
@@ -168,19 +164,19 @@ class PostFinalizationRollbackOnlyIntegrationTest {
             PostFinalizationPipeline pipeline = new PostFinalizationPipeline(List.of(
                     step("A_sano",    ctx -> em.persist(family("Paso A", codeA))),
                     step("B_fallido", ctx -> failingCollaborator.writeThenFail(ctx.evaluation(), codeB)),
-                    step("C_sano",    ctx -> em.persist(family("Paso C", codeC)))));
+                    step("C_sano",    ctx -> em.persist(family("Paso C", codeC)))),
+                    txManager, evaluationRepository);
 
-            // El pipeline se traga la excepción del paso B: aquí no lanza nada...
             pipeline.run(new PostFinalizationContext(evaluation, null));
-        }))
-                // ...pero la transacción quedó rollback-only y el commit falla
-                .isInstanceOf(UnexpectedRollbackException.class);
+        })).doesNotThrowAnyException();
 
-        // Leído en una transacción nueva: no se confirmó nada
-        assertThat(evaluationId[0]).as("la evaluación llegó a tener id dentro de la transacción").isNotNull();
-        assertThat(evaluationRepository.findById(evaluationId[0])).as("diagnóstico perdido").isEmpty();
-        assertThat(familyRepository.existsByFamilyCode(codeA)).as("paso A (sano) perdido").isFalse();
-        assertThat(familyRepository.existsByFamilyCode(codeC)).as("paso C (sano) perdido").isFalse();
-        assertThat(familyRepository.existsByFamilyCode(codeB)).as("paso B (fallido) revertido").isFalse();
+        // Leído en una transacción nueva
+        assertThat(evaluationRepository.findById(evaluationId[0])).as("diagnóstico confirmado").isPresent();
+        assertThat(familyRepository.existsByFamilyCode(codeA)).as("paso A (anterior al fallo) confirmado").isTrue();
+        assertThat(familyRepository.existsByFamilyCode(codeC)).as("paso C (posterior al fallo) confirmado").isTrue();
+        assertThat(familyRepository.existsByFamilyCode(codeB)).as("fila escrita por el paso fallido NO se filtra").isFalse();
+        assertThat(evaluationRepository.findById(evaluationId[0]).orElseThrow().getRiskLevel())
+                .as("cambio sucio del paso fallido NO se filtra al diagnóstico")
+                .isEqualTo("MODERADO");
     }
 }

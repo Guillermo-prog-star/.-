@@ -15,6 +15,19 @@ import com.integrityfamily.milestone.service.MilestoneService;
 import com.integrityfamily.plan.service.PlanTaskService;
 import com.integrityfamily.risk.service.LongitudinalStateService;
 import com.integrityfamily.risk.service.RiskService;
+import com.integrityfamily.domain.repository.EvaluationRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Nested;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import java.util.Optional;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -46,6 +59,17 @@ class PostFinalizationPipelineTest {
         Evaluation evaluation = Evaluation.builder()
                 .id(100L).family(family).icf(62.5).riskLevel(risk).hasCrisis(false).milestoneKey("W2").build();
         return new PostFinalizationContext(evaluation, null);
+    }
+
+    /** Sin transacción activa el pipeline corre de inmediato; el repositorio devuelve la evaluación del contexto. */
+    private static PostFinalizationPipeline pipeline(List<PostFinalizationStep> steps, PostFinalizationContext ctx) {
+        return new PostFinalizationPipeline(steps, mock(PlatformTransactionManager.class), repoReturning(ctx.evaluation()));
+    }
+
+    private static EvaluationRepository repoReturning(Evaluation evaluation) {
+        EvaluationRepository repo = mock(EvaluationRepository.class);
+        when(repo.findById(evaluation.getId())).thenReturn(Optional.of(evaluation));
+        return repo;
     }
 
     @Test
@@ -91,6 +115,8 @@ class PostFinalizationPipelineTest {
             ctx.registerBean(FamilyProgressAnalyticsService.class, () -> mock(FamilyProgressAnalyticsService.class));
             ctx.registerBean(UserNotificationService.class, () -> mock(UserNotificationService.class));
             ctx.registerBean(RabbitTemplate.class, () -> mock(RabbitTemplate.class));
+            ctx.registerBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class));
+            ctx.registerBean(EvaluationRepository.class, () -> mock(EvaluationRepository.class));
             // Registrados en desorden a propósito: el orden debe salir de @Order, no del registro
             ctx.register(CompletedEventStep.class, NotificationStep.class, ProgressAnalyticsStep.class,
                     ReflectionStep.class, NarrativeStep.class, IdentityGraphStep.class, SkillEngineStep.class,
@@ -122,7 +148,7 @@ class PostFinalizationPipelineTest {
             throw new AssertionError(impossible);
         }
 
-        new PostFinalizationPipeline(List.of(failing, healthy)).run(ctx);
+        pipeline(List.of(failing, healthy), ctx).run(ctx);
 
         try {
             verify(healthy).execute(ctx);
@@ -137,7 +163,7 @@ class PostFinalizationPipelineTest {
         PostFinalizationStep custom = mock(PostFinalizationStep.class);
         PostFinalizationContext ctx = contextFor(Family.builder().id(7L).build(), "MODERADO");
 
-        new PostFinalizationPipeline(List.of(custom)).run(ctx);
+        pipeline(List.of(custom), ctx).run(ctx);
 
         verify(custom).execute(ctx);
     }
@@ -155,13 +181,14 @@ class PostFinalizationPipelineTest {
         UserNotificationService notifications = mock(UserNotificationService.class);
         RabbitTemplate rabbit = mock(RabbitTemplate.class);
 
-        PostFinalizationPipeline pipeline = new PostFinalizationPipeline(List.of(
+        PostFinalizationContext ctx = contextFor(family, "MODERADO");
+        PostFinalizationPipeline pipeline = pipeline(List.of(
                 new RiskAndLongitudinalSyncStep(riskService, longitudinal),
                 new MilestoneStep(milestone),
                 new NotificationStep(notifications),
-                new CompletedEventStep(rabbit)));
+                new CompletedEventStep(rabbit)), ctx);
 
-        pipeline.run(contextFor(family, "MODERADO"));
+        pipeline.run(ctx);
 
         // Notificación con la etiqueta del riesgo del snapshot, no la de la evaluación
         ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
@@ -183,5 +210,115 @@ class PostFinalizationPipelineTest {
         order.verify(milestone).advanceMilestone(7L);
         order.verify(notifications).push(eq(family), isNull(), anyString(), anyString(), anyString());
         order.verify(rabbit).convertAndSend(anyString(), eq("evaluation.completed"), org.mockito.ArgumentMatchers.any(Object.class));
+    }
+
+    @Nested
+    @DisplayName("Corte C — después del commit, una transacción por paso")
+    class AfterCommitIsolation {
+
+        @AfterEach
+        void cleanUp() {
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.clearSynchronization();
+            }
+        }
+
+        @Test
+        @DisplayName("Con transacción activa no ejecuta nada hasta el commit; tras el commit ejecuta todos los pasos")
+        void nothingRunsBeforeCommit() throws Exception {
+            TransactionSynchronizationManager.initSynchronization();
+            PostFinalizationStep step = mock(PostFinalizationStep.class);
+            PostFinalizationContext ctx = contextFor(Family.builder().id(7L).build(), "MODERADO");
+
+            pipeline(List.of(step), ctx).run(ctx);
+
+            verify(step, never()).execute(any());
+            List<TransactionSynchronization> syncs = TransactionSynchronizationManager.getSynchronizations();
+            assertThat(syncs).hasSize(1);
+            syncs.forEach(TransactionSynchronization::afterCommit);
+            verify(step).execute(ctx);
+        }
+
+        @Test
+        @DisplayName("Si la transacción de finalize() hace rollback, ningún paso corre")
+        void nothingRunsOnRollback() throws Exception {
+            TransactionSynchronizationManager.initSynchronization();
+            PostFinalizationStep step = mock(PostFinalizationStep.class);
+            PostFinalizationContext ctx = contextFor(Family.builder().id(7L).build(), "MODERADO");
+
+            pipeline(List.of(step), ctx).run(ctx);
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(s -> s.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+
+            verify(step, never()).execute(any());
+        }
+
+        @Test
+        @DisplayName("Cada paso abre su propia transacción REQUIRES_NEW y la confirma")
+        void eachStepRunsInItsOwnTransaction() throws Exception {
+            PlatformTransactionManager tm = mock(PlatformTransactionManager.class);
+            PostFinalizationStep a = mock(PostFinalizationStep.class);
+            PostFinalizationStep b = mock(PostFinalizationStep.class);
+            PostFinalizationContext ctx = contextFor(Family.builder().id(7L).build(), "MODERADO");
+
+            new PostFinalizationPipeline(List.of(a, b), tm, repoReturning(ctx.evaluation())).run(ctx);
+
+            ArgumentCaptor<TransactionDefinition> defs = ArgumentCaptor.forClass(TransactionDefinition.class);
+            verify(tm, times(2)).getTransaction(defs.capture());
+            assertThat(defs.getAllValues()).extracting(TransactionDefinition::getPropagationBehavior)
+                    .containsOnly(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            verify(tm, times(2)).commit(any());
+            verify(tm, never()).rollback(any());
+        }
+
+        @Test
+        @DisplayName("Cada paso recibe la evaluación recargada por id en su transacción")
+        void eachStepGetsTheEvaluationReloaded() throws Exception {
+            PostFinalizationContext ctx = contextFor(Family.builder().id(7L).build(), "MODERADO");
+            Evaluation original = ctx.evaluation();
+            Evaluation reloaded = Evaluation.builder().id(100L).family(original.getFamily()).build();
+            EvaluationRepository repo = mock(EvaluationRepository.class);
+            when(repo.findById(100L)).thenReturn(Optional.of(reloaded));
+            List<Evaluation> seen = new ArrayList<>();
+            PostFinalizationStep step = mock(PostFinalizationStep.class);
+            org.mockito.Mockito.doAnswer(inv -> seen.add(((PostFinalizationContext) inv.getArgument(0)).evaluation()))
+                    .when(step).execute(any());
+
+            new PostFinalizationPipeline(List.of(step, step), mock(PlatformTransactionManager.class), repo).run(ctx);
+
+            verify(repo, times(2)).findById(100L);
+            assertThat(seen).hasSize(2).allSatisfy(e -> assertThat(e).isSameAs(reloaded).isNotSameAs(original));
+        }
+
+        @Test
+        @DisplayName("Un paso que falla revierte solo su transacción y los siguientes se confirman")
+        void aFailingStepRollsBackOnlyItsOwnTransaction() throws Exception {
+            PlatformTransactionManager tm = mock(PlatformTransactionManager.class);
+            PostFinalizationStep failing = mock(PostFinalizationStep.class);
+            PostFinalizationStep healthy = mock(PostFinalizationStep.class);
+            when(failing.name()).thenReturn("FAILING");
+            PostFinalizationContext ctx = contextFor(Family.builder().id(7L).build(), "MODERADO");
+            doThrow(new Exception("checked")).when(failing).execute(any());
+
+            new PostFinalizationPipeline(List.of(failing, healthy), tm, repoReturning(ctx.evaluation())).run(ctx);
+
+            verify(tm).rollback(any());
+            verify(tm).commit(any());
+            verify(healthy).execute(ctx);
+        }
+
+        @Test
+        @DisplayName("Si la evaluación no se encuentra tras el commit, el paso se omite sin propagar")
+        void missingEvaluationIsNotPropagated() throws Exception {
+            PostFinalizationStep step = mock(PostFinalizationStep.class);
+            when(step.name()).thenReturn("STEP");
+            PostFinalizationContext ctx = contextFor(Family.builder().id(7L).build(), "MODERADO");
+            EvaluationRepository repo = mock(EvaluationRepository.class);
+            when(repo.findById(100L)).thenReturn(Optional.empty());
+
+            assertThatCode(() -> new PostFinalizationPipeline(List.of(step), mock(PlatformTransactionManager.class), repo).run(ctx))
+                    .doesNotThrowAnyException();
+            verify(step, never()).execute(any());
+        }
     }
 }

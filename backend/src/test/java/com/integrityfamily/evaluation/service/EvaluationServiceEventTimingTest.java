@@ -27,6 +27,7 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -75,7 +76,8 @@ class EvaluationServiceEventTimingTest {
 
         // Pipeline real con el único paso que publica el evento
         ReflectionTestUtils.setField(evaluationService, "postFinalizationPipeline",
-                new PostFinalizationPipeline(List.of(new CompletedEventStep(rabbitTemplate))));
+                new PostFinalizationPipeline(List.of(new CompletedEventStep(rabbitTemplate)),
+                        Mockito.mock(PlatformTransactionManager.class), evaluationRepository));
 
         Family family = Family.builder().id(1L).name("Familia Lopez").build();
         FamilyMember member = FamilyMember.builder().id(1L).fullName("Juan").role("PADRE").family(family).build();

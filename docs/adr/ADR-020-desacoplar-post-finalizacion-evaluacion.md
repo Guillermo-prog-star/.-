@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aprobado y aplicado (2026-11-16) para los cortes **A** y **B**. El corte **C** está desbloqueado: V1 quedó resuelto el 2026-11-22. Un intento de corte C con savepoint por paso se descartó el 2026-11-22 (ver "Alternativa descartada").
+Aprobado y aplicado: cortes **A** y **B** el 2026-11-16, corte **C** el 2026-11-22 (después de resolver V1). Un primer intento de corte C con savepoint por paso se descartó (ver "Alternativa descartada").
 
 ## Contexto
 
@@ -42,8 +42,9 @@ evento `evaluation.completed`.
    pero un colaborador `@Transactional` que lanza marca la transacción compartida
    como `rollback-only`; el commit de `finalize()` lanzaría
    `UnexpectedRollbackException`. **Observada contra MySQL real el 2026-11-22**
-   (`PostFinalizationRollbackOnlyIntegrationTest`): el commit lanza y se pierde
-   todo, incluidos los pasos sanos y el propio diagnóstico.
+   con un test de reproducción: el commit lanzaba y se perdía todo, incluidos
+   los pasos sanos y el propio diagnóstico. **Resuelta en el corte C**; el mismo
+   test, con las aserciones invertidas, es hoy `PostFinalizationIsolationIntegrationTest`.
 3. **Clase de Dios.** Agregar un efecto obliga a editar `EvaluationService`; 27
    mocks encarecen su test.
 4. **Higiene.** 2 dependencias muertas; `"RISK_ALGO_V1"` repetido; un comentario
@@ -78,6 +79,26 @@ evento `evaluation.completed`.
 - `EvaluationService` queda con 14 dependencias (27 − 2 muertas − 12 que se
   mudan + el pipeline).
 
+### Corte C — Pasos después del commit, una transacción por paso (2026-11-22)
+
+- `PostFinalizationPipeline.run(ctx)` ya no ejecuta nada: registra **un único**
+  `afterCommit` (vía `AfterCommit`). Si `finalize()` hace rollback, ningún paso
+  corre.
+- Tras el commit, cada paso corre en su propia transacción
+  `PROPAGATION_REQUIRES_NEW`. Si un paso falla, se revierte solo su
+  transacción. El diagnóstico ya está confirmado y los pasos siguientes
+  corren igual. El pipeline nunca propaga una excepción, porque desde
+  `afterCommit` llegaría al cliente como error de una operación que sí ocurrió.
+- Cada paso recibe la evaluación **recargada por id** dentro de su transacción
+  (`PostFinalizationContext.bindEvaluation`, package-private). Ya no hay
+  problema de FK, porque la evaluación ya está confirmada. Tampoco
+  `LazyInitializationException` sobre la entidad desasociada.
+- La garantía "después del commit" sube de `CompletedEventStep` al pipeline y
+  vale para los 11 pasos. `CompletedEventStep` publica directamente, sin
+  `AfterCommit` propio.
+- El `afterCommit` corre en el hilo de la petición, antes de responder: el
+  cliente ve lo mismo que antes (V1). No hay `@Async`.
+
 ## Criterios de aceptación
 
 - **AC1.** Si `finalize()` hace rollback, no se publica `evaluation.completed`.
@@ -90,10 +111,14 @@ evento `evaluation.completed`.
 - **AC5.** Cada paso nuevo tiene su test; el umbral de líneas de JaCoCo (65 %)
   se mantiene.
 - **AC6.** Agregar un efecto es agregar una clase, sin tocar `EvaluationService`.
+- **AC7 (corte C).** Si un paso falla entre dos sanos, el commit de `finalize()`
+  no lanza. El diagnóstico y los pasos sanos quedan confirmados, y el paso
+  fallido no deja rastro: ni sus filas nuevas ni sus cambios sobre la evaluación.
 
 ## Alcance explícitamente excluido
 
-- **Aislamiento transaccional real (Corte C).** Los pasos siguen en la
+- **Aislamiento transaccional real (Corte C)** — *texto original de los cortes
+  A/B; resuelto el 2026-11-22, ver "Corte C" en Decisión y V1.* Los pasos siguen en la
   transacción de `finalize()`. Un `REQUIRES_NEW` dentro de `finalize()` no sirve:
   la evaluación aún no está confirmada y otra transacción no la vería (FK).
   La solución —evento de dominio con `@TransactionalEventListener(AFTER_COMMIT)`
@@ -138,12 +163,29 @@ evento `evaluation.completed`.
 | AC4 | 14 campos `private final` en `EvaluationService`; sin `AiService` ni `PlanGenerationService`. |
 | AC5 | `PostFinalizationStepsTest`: un `@Nested` por paso. |
 | AC6 | `PostFinalizationPipelineTest.aNewStepIsPickedUpWithoutChangingAnythingElse`. |
+| AC7 | `PostFinalizationIsolationIntegrationTest` (MySQL real, `JpaTransactionManager` real; un paso con colaborador `@Transactional` que deja una fila nueva y un cambio sucio y lanza). Antes del corte C ese mismo escenario lanzaba `UnexpectedRollbackException`. Unitarios en `PostFinalizationPipelineTest.AfterCommitIsolation`: nada antes del commit, nada si hay rollback, `REQUIRES_NEW` por paso, recarga por id, rollback solo del paso fallido, evaluación inexistente sin propagar. AC1/AC2 siguen verdes con la garantía ya en el pipeline. |
 
 Archivos: `common/event/AfterCommit.java` y el paquete
 `evaluation/service/post/` (14 clases) en `backend/src/main/java/com/integrityfamily/`.
 
-**Sigue abierto, sin cambio:** la falla 2 (transacción compartida / `rollback-only`),
-el bloque IF-CIS/IF-REE/IF-ALT dentro de `finalize()` y V1–V3.
+**Sigue abierto:** el bloque IF-CIS/IF-REE/IF-ALT dentro de `finalize()`, V2 y V3.
+
+**Consecuencias del corte C:**
+- La falla de un paso ya no hace perder el diagnóstico ni devuelve error al
+  cliente.
+- La llamada a Claude de `DiagnosisTasksStep` ya no corre dentro de la
+  transacción de `finalize()`. Sigue en el camino de la respuesta: sacarla de ahí
+  (`@Async`) es otra decisión, ver V1.
+- **No medido:** cuántas conexiones del pool ocupa una petición mientras corren
+  los pasos. La del paso es segura; la de `finalize()` depende de cuándo
+  Hibernate y Spring la liberan tras el commit (en prod `open-in-view: false`).
+  Revisar si aparece agotamiento del pool bajo carga.
+- Los pasos ya no ven cambios sin confirmar de `finalize()`. Leen la evaluación
+  confirmada, que es la que ve el resto del sistema.
+- `processSimulatedResult` usa el mismo pipeline, así que en simulación los
+  pasos también corren después del commit.
+- Cambio de logs: el fallo de un paso se registra como `Paso omitido y revertido
+  (no bloqueante…)`.
 
 ## Alternativa descartada: savepoint por paso (2026-11-22)
 
@@ -165,12 +207,10 @@ Eso cambia la semántica de los 44 módulos: cualquier fallo interno capturado p
 quien llama confirmaría trabajo parcial en silencio. Se cambiaría un riesgo acotado
 (la falla 2, en un flujo) por uno difuso en todo el sistema.
 
-**Lo que queda.** `PostFinalizationRollbackOnlyIntegrationTest` fija el
-comportamiento actual (commit con `UnexpectedRollbackException`, nada confirmado).
-Es el criterio de aceptación del corte C: al implementarlo se invierten sus
-aserciones (commit limpio, pasos vecinos y diagnóstico confirmados, paso fallido
-sin rastro). El corte C sigue siendo el planteado en "Alcance explícitamente
-excluido": evento tras el commit y una transacción por paso, bloqueado por V1.
+**Lo que quedó.** El test que reproducía la falla 2 se convirtió en el criterio
+de aceptación AC7 (`PostFinalizationIsolationIntegrationTest`), con sus
+aserciones invertidas. El corte C se implementó como estaba planteado: pasos
+tras el commit, una transacción por paso.
 
 ## Validación pendiente (Regla V1.1.1)
 
@@ -216,7 +256,8 @@ excluido": evento tras el commit y una transacción por paso, bloqueado por V1.
   `@Async` (al menos `DiagnosisTasksStep`, para sacar la IA del camino de la
   respuesta) es una decisión aparte. Solo es seguro para familias **sin** plan;
   para las que ya lo tienen, antes `/plans` tendría que refrescar tareas e hitos.
-  `PostFinalizationRollbackOnlyIntegrationTest` es su criterio de aceptación.
+  Aplicado el 2026-11-22 (ver "Corte C" en Decisión); (a) quedó resuelto con la
+  recarga por id y (b) sigue abierto.
 - **V2.** ¿Hay `EVALUATION_NOT_FOUND` o mensajes en DLQ en los logs reales? Si
   los hay, confirma la carrera del hecho 3 de "Lo que falla". Prod corre desde
   una imagen de Docker Hub desconectada de este repo.

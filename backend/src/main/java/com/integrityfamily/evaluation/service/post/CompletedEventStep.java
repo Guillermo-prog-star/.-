@@ -1,7 +1,6 @@
 package com.integrityfamily.evaluation.service.post;
 
 import com.integrityfamily.common.config.RabbitConfig;
-import com.integrityfamily.common.event.AfterCommit;
 import com.integrityfamily.common.event.SystemEvent;
 import com.integrityfamily.domain.Evaluation;
 import lombok.RequiredArgsConstructor;
@@ -14,9 +13,11 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Publica "evaluation.completed" DESPUÉS del commit (ADR-020, corte A).
+ * Publica "evaluation.completed" (ADR-020, corte A).
  *
- * <p>Antes se enviaba en el acto: un consumidor podía adelantarse a la transacción
+ * <p>Que salga DESPUÉS del commit lo garantiza {@link PostFinalizationPipeline} desde el
+ * corte C: todos los pasos corren tras el commit de finalize(). Antes del corte A se
+ * enviaba en el acto: un consumidor podía adelantarse a la transacción
  * (EVALUATION_NOT_FOUND) o recibir el evento de una evaluación revertida.
  * Un fallo de RabbitMQ se registra y no se propaga (resiliencia).
  */
@@ -45,15 +46,13 @@ public class CompletedEventStep implements PostFinalizationStep {
 
         SystemEvent event = SystemEvent.of("evaluation.completed", familyId, payload, "SYSTEM");
 
-        AfterCommit.run(() -> {
-            try {
-                rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE_NAME, "evaluation.completed", event);
-                log.info("📧 [EVALUATION] Evento 'evaluation.completed' enviado para familia: {} con riesgo: {}",
-                        familyId, riskLevel);
-            } catch (Exception e) {
-                log.error("❌ [EVALUATION] Error al publicar evento 'evaluation.completed' a RabbitMQ (resiliencia activada): {}",
-                        e.getMessage());
-            }
-        });
+        try {
+            rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE_NAME, "evaluation.completed", event);
+            log.info("📧 [EVALUATION] Evento 'evaluation.completed' enviado para familia: {} con riesgo: {}",
+                    familyId, riskLevel);
+        } catch (Exception e) {
+            log.error("❌ [EVALUATION] Error al publicar evento 'evaluation.completed' a RabbitMQ (resiliencia activada): {}",
+                    e.getMessage());
+        }
     }
 }

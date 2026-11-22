@@ -13,7 +13,7 @@ import com.integrityfamily.risk.service.RiskAlgoV1Engine;
  */
 public final class PostFinalizationContext {
 
-    private final Evaluation evaluation;
+    private Evaluation evaluation;   // el pipeline la recarga en la transacción de cada paso (corte C)
     private final RiskAlgoV1Engine.AlgoResult algo;   // null en simulación
     private String riskLevel;
 
@@ -31,4 +31,7 @@ public final class PostFinalizationContext {
     public String riskLevel() { return riskLevel; }
 
     public void setRiskLevel(String riskLevel) { this.riskLevel = riskLevel; }
+
+    /** Uso exclusivo del pipeline: asocia la evaluación recargada en la transacción del paso. */
+    void bindEvaluation(Evaluation evaluation) { this.evaluation = evaluation; }
 }

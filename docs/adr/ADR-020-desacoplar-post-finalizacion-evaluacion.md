@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aprobado y aplicado (2026-11-16) para los cortes **A** y **B**. El corte **C** queda diferido hasta resolver la validación pendiente V1. Un intento de corte C con savepoint por paso se descartó el 2026-11-22 (ver "Alternativa descartada").
+Aprobado y aplicado (2026-11-16) para los cortes **A** y **B**. El corte **C** está desbloqueado: V1 quedó resuelto el 2026-11-22. Un intento de corte C con savepoint por paso se descartó el 2026-11-22 (ver "Alternativa descartada").
 
 ## Contexto
 
@@ -174,9 +174,49 @@ excluido": evento tras el commit y una transacción por paso, bloqueado por V1.
 
 ## Validación pendiente (Regla V1.1.1)
 
-- **V1.** ¿Qué efectos necesita el cliente de forma síncrona justo después de
-  `POST /evaluations/{id}/finalize` (hito, misiones, estado longitudinal)?
-  Bloquea el corte C.
+- **V1. Resuelto (2026-11-22), leyendo el frontend.** ¿Qué efectos necesita el
+  cliente de forma síncrona justo después de finalizar?
+  - **Endpoint real.** El frontend llama a `POST /api/assessments/{id}/finalize`
+    (`AssessmentController:342`), no a `/evaluations/{id}/finalize`
+    (`assessment.service.ts:91` lo prohíbe explícitamente; no se le encontró
+    ningún consumidor). Los dos delegan en `EvaluationService.finalize()`.
+  - **Respuesta.** Devuelve solo `algoResult` (RISK_ALGO_V1), que se calcula
+    **antes** de los 11 pasos. Ningún paso aporta al cuerpo de la respuesta.
+  - **Pantalla de resultado** (`evaluation-result-page.component.ts`). Pinta el
+    `algoResult` recibido por el estado de navegación. Si se recarga la página
+    (F5), lee `/assessments/family/{id}/history`, es decir la tabla
+    `evaluations`, que también se escribe antes de los pasos. No depende de
+    ningún paso.
+  - **Dependencia débil: `/plans`**, al que se llega con un clic ("Ver plan").
+    Muestra las tareas (`DiagnosisTasksStep`), los hitos (`MilestoneStep`) y el
+    dashboard (riesgo y analítica). Ya tolera la consistencia eventual: hace
+    polling cada 1,5 s hasta unos 30 s **mientras la familia no tiene plan**
+    (`plan-list-page.component.ts:403-421`), porque el plan lo crea de forma
+    asíncrona `PlanGenerationService` a partir del evento. Si la familia ya
+    tiene un plan, el polling se corta en el primer intento, y los hitos y el
+    dashboard se leen una sola vez.
+  - **Hallazgo colateral.** `DiagnosisTasksStep` →
+    `PlanTaskService.generateTasksFromDiagnosis` →
+    `aiService.generateDiagnosticMissions` es una **llamada a Claude con la
+    transacción de BD (y su conexión) abierta**, y suma su latencia a la
+    respuesta de `finalize`.
+
+  **Conclusión.** El cliente no necesita ningún paso dentro de la transacción.
+  Además, la premisa de "Alcance excluido" (que el corte C "cambia qué efectos son
+  síncronos") solo se cumple si los pasos pasan a `@Async`. Un callback
+  `afterCommit` corre en el mismo hilo de la petición, antes de devolver la
+  respuesta. Por eso el corte C se puede hacer **sin cambiar lo que ve el
+  cliente**: tras el commit, cada paso en su propia transacción
+  `REQUIRES_NEW`, en el mismo hilo. Cuando un paso corre ahí, la evaluación ya
+  está confirmada y la FK ya no es problema.
+  Puntos de diseño para el corte C: (a) cada paso debe recargar la evaluación
+  por id en su propia transacción, porque la entidad del contexto queda
+  desasociada y `generateDiagnosticMissions` recorre `evaluation.getAnswers()`
+  (perezosa), con riesgo de `LazyInitializationException`; (b) pasar a
+  `@Async` (al menos `DiagnosisTasksStep`, para sacar la IA del camino de la
+  respuesta) es una decisión aparte. Solo es seguro para familias **sin** plan;
+  para las que ya lo tienen, antes `/plans` tendría que refrescar tareas e hitos.
+  `PostFinalizationRollbackOnlyIntegrationTest` es su criterio de aceptación.
 - **V2.** ¿Hay `EVALUATION_NOT_FOUND` o mensajes en DLQ en los logs reales? Si
   los hay, confirma la carrera del hecho 3 de "Lo que falla". Prod corre desde
   una imagen de Docker Hub desconectada de este repo.

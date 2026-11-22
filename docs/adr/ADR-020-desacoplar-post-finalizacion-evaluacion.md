@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aprobado y aplicado (2026-11-16) para los cortes **A** y **B**. El corte **C** queda diferido hasta resolver la validación pendiente V1.
+Aprobado y aplicado (2026-11-16) para los cortes **A** y **B**. El corte **C** queda diferido hasta resolver la validación pendiente V1. Un intento de corte C con savepoint por paso se descartó el 2026-11-22 (ver "Alternativa descartada").
 
 ## Contexto
 
@@ -41,8 +41,9 @@ evento `evaluation.completed`.
 2. **Aislamiento aparente.** Los `catch (Exception)` prometen "no bloqueante",
    pero un colaborador `@Transactional` que lanza marca la transacción compartida
    como `rollback-only`; el commit de `finalize()` lanzaría
-   `UnexpectedRollbackException`. (Inferencia por semántica de Spring; no
-   observada en este proyecto.)
+   `UnexpectedRollbackException`. **Observada contra MySQL real el 2026-11-22**
+   (`PostFinalizationRollbackOnlyIntegrationTest`): el commit lanza y se pierde
+   todo, incluidos los pasos sanos y el propio diagnóstico.
 3. **Clase de Dios.** Agregar un efecto obliga a editar `EvaluationService`; 27
    mocks encarecen su test.
 4. **Higiene.** 2 dependencias muertas; `"RISK_ALGO_V1"` repetido; un comentario
@@ -143,6 +144,33 @@ Archivos: `common/event/AfterCommit.java` y el paquete
 
 **Sigue abierto, sin cambio:** la falla 2 (transacción compartida / `rollback-only`),
 el bloque IF-CIS/IF-REE/IF-ALT dentro de `finalize()` y V1–V3.
+
+## Alternativa descartada: savepoint por paso (2026-11-22)
+
+**Idea.** Ejecutar cada paso en `PROPAGATION_NESTED` (un savepoint dentro de la
+transacción de `finalize()`), con `flush()` tras cada paso sano y `clear()` de la
+sesión tras uno fallido. Atractiva porque mantiene todos los efectos síncronos y
+no depende de V1.
+
+**Evidencia (MySQL real, un paso fallido entre dos sanos):**
+
+| Gestor transaccional | Resultado |
+|---|---|
+| `JpaTransactionManager` (el que crea Spring Boot hoy) | `NestedTransactionNotSupportedException: JpaDialect does not support savepoints`. `HibernateJpaDialect` no soporta savepoints: en producción **toda** finalización fallaría. |
+| `HibernateTransactionManager` + `nestedTransactionAllowed=true` (experimento solo en test) | El savepoint sí revierte la BD, pero el commit externo sigue lanzando `UnexpectedRollbackException`: el colaborador `@Transactional` (REQUIRED) que falla marca `rollback-only` el `SessionHolder` compartido y el rollback al savepoint no lo limpia. |
+
+**Por qué no se sigue.** Lo único que lo haría funcionar es cambiar el gestor
+transaccional de toda la aplicación y apagar `globalRollbackOnParticipationFailure`.
+Eso cambia la semántica de los 44 módulos: cualquier fallo interno capturado por
+quien llama confirmaría trabajo parcial en silencio. Se cambiaría un riesgo acotado
+(la falla 2, en un flujo) por uno difuso en todo el sistema.
+
+**Lo que queda.** `PostFinalizationRollbackOnlyIntegrationTest` fija el
+comportamiento actual (commit con `UnexpectedRollbackException`, nada confirmado).
+Es el criterio de aceptación del corte C: al implementarlo se invierten sus
+aserciones (commit limpio, pasos vecinos y diagnóstico confirmados, paso fallido
+sin rastro). El corte C sigue siendo el planteado en "Alcance explícitamente
+excluido": evento tras el commit y una transacción por paso, bloqueado por V1.
 
 ## Validación pendiente (Regla V1.1.1)
 

@@ -9,6 +9,7 @@ import {
   SprintResponse,
   SprintDailyResponse
 } from './sprint.model';
+import { MissionAcceptance, MissionStatus } from '../../../domain/constants/missionStatusDomain';
 
 @Injectable({
   providedIn: 'root'
@@ -39,6 +40,28 @@ export class SprintService {
 
   toggleMission(sprintId: number, missionId: number): Observable<SprintResponse> {
     return this.http.put<any>(`${this.baseUrl}/${sprintId}/missions/${missionId}/toggle`, {}).pipe(
+      map(res => res.data)
+    );
+  }
+
+  setMissionStatus(sprintId: number, missionId: number, status: MissionStatus): Observable<SprintResponse> {
+    return this.http.put<any>(`${this.baseUrl}/${sprintId}/missions/${missionId}/status`, { status }).pipe(
+      map(res => res.data)
+    );
+  }
+
+  /** ADR-019: propone participantes (reemplaza el conjunto; los nuevos entran sin responder). */
+  setParticipants(sprintId: number, missionId: number, memberIds: number[]): Observable<SprintResponse> {
+    return this.http.put<any>(`${this.baseUrl}/${sprintId}/missions/${missionId}/participants`, { memberIds }).pipe(
+      map(res => res.data)
+    );
+  }
+
+  /** ADR-019: cada persona responde por su participación (o se registra lo que dijo alguien sin cuenta). */
+  respondParticipation(sprintId: number, missionId: number, memberId: number,
+                       acceptance: Exclude<MissionAcceptance, 'PROPOSED'>): Observable<SprintResponse> {
+    return this.http.put<any>(
+      `${this.baseUrl}/${sprintId}/missions/${missionId}/participants/${memberId}/response`, { acceptance }).pipe(
       map(res => res.data)
     );
   }

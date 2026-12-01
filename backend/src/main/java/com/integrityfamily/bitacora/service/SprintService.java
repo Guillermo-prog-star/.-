@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -33,7 +34,8 @@ public class SprintService {
     private final PlanTaskRepository planTaskRepository;
     private final com.integrityfamily.auth.service.AuditService auditService;
     private final TaskEvidenceRepository taskEvidenceRepository;
-    
+    private final SprintMissionParticipantRepository participantRepository;
+
     private final AiProvider aiProvider;
     private final ContextSynthesizer contextSynthesizer;
 
@@ -51,6 +53,11 @@ public class SprintService {
         return sprintRepository.findByFamilyIdOrderByCreatedAtDesc(familyId).stream()
                 .map(this::mapToSprintResponse)
                 .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public SprintResponse getSprint(Long sprintId) {
+        return mapToSprintResponse(findSprint(sprintId));
     }
 
     @Transactional
@@ -101,28 +108,75 @@ public class SprintService {
 
     @Transactional
     public SprintResponse toggleMission(Long sprintId, Long missionId) {
-        log.info("🎯 [SPRINT] Cambiando estado de misión ID: {} en sprint ID: {}", missionId, sprintId);
-        
-        FamilySprint sprint = sprintRepository.findById(sprintId)
-                .orElseThrow(() -> new BusinessException("Sprint no encontrado con ID: " + sprintId, "SPRINT_NOT_FOUND", HttpStatus.NOT_FOUND));
+        log.info("🎯 [SPRINT] Alternando misión ID: {} en sprint ID: {}", missionId, sprintId);
+        FamilySprint sprint = findSprint(sprintId);
+        SprintMission mission = findMissionInSprint(sprintId, missionId);
 
-        SprintMission mission = missionRepository.findById(missionId)
-                .orElseThrow(() -> new BusinessException("Misión no encontrada con ID: " + missionId, "MISSION_NOT_FOUND", HttpStatus.NOT_FOUND));
-
-        if (!mission.getSprint().getId().equals(sprintId)) {
-            throw new BusinessException("La misión no pertenece a este sprint.", "MISSION_NOT_IN_SPRINT", HttpStatus.BAD_REQUEST);
-        }
-
-        if ("PENDING".equals(mission.getStatus())) {
-            mission.setStatus("COMPLETED");
-            mission.setCompletedAt(LocalDateTime.now());
-        } else {
-            mission.setStatus("PENDING");
-            mission.setCompletedAt(null);
-        }
+        // COMPLETED vuelve a PENDING; cualquier otro estado (pendiente, cambiada,
+        // pospuesta) se marca como completado.
+        SprintMissionStatus target = SprintMissionStatus.COMPLETED.is(mission.getStatus())
+                ? SprintMissionStatus.PENDING : SprintMissionStatus.COMPLETED;
+        requireAcceptedToComplete(mission, target);
+        applyMissionStatus(mission, target);
 
         missionRepository.save(mission);
         return mapToSprintResponse(sprint);
+    }
+
+    /**
+     * Fija explícitamente el estado de una misión. Permite registrar que un plan
+     * "cambió por acuerdo" o se "pospuso" sin que cuente como incumplimiento.
+     */
+    @Transactional
+    public SprintResponse setMissionStatus(Long sprintId, Long missionId, SprintMissionStatus status) {
+        if (status == null) {
+            throw new BusinessException("El estado de la misión es obligatorio.", "MISSION_STATUS_REQUIRED", HttpStatus.BAD_REQUEST);
+        }
+        log.info("🎯 [SPRINT] Misión ID: {} en sprint ID: {} → {}", missionId, sprintId, status);
+        FamilySprint sprint = findSprint(sprintId);
+        SprintMission mission = findMissionInSprint(sprintId, missionId);
+
+        requireAcceptedToComplete(mission, status);
+        applyMissionStatus(mission, status);
+
+        missionRepository.save(mission);
+        return mapToSprintResponse(sprint);
+    }
+
+    private FamilySprint findSprint(Long sprintId) {
+        return sprintRepository.findById(sprintId)
+                .orElseThrow(() -> new BusinessException("Sprint no encontrado con ID: " + sprintId, "SPRINT_NOT_FOUND", HttpStatus.NOT_FOUND));
+    }
+
+    private SprintMission findMissionInSprint(Long sprintId, Long missionId) {
+        SprintMission mission = missionRepository.findById(missionId)
+                .orElseThrow(() -> new BusinessException("Misión no encontrada con ID: " + missionId, "MISSION_NOT_FOUND", HttpStatus.NOT_FOUND));
+        if (!mission.getSprint().getId().equals(sprintId)) {
+            throw new BusinessException("La misión no pertenece a este sprint.", "MISSION_NOT_IN_SPRINT", HttpStatus.BAD_REQUEST);
+        }
+        return mission;
+    }
+
+    /**
+     * ADR-019: una misión con participantes solo está activa si todos aceptaron. Mientras
+     * alguno no haya respondido o haya rechazado, no puede darse por cumplida. Cambiarla por
+     * acuerdo, posponerla o devolverla a pendiente sí se permite.
+     */
+    private void requireAcceptedToComplete(SprintMission mission, SprintMissionStatus target) {
+        if (target != SprintMissionStatus.COMPLETED) return;
+        List<MissionAcceptance> responses = participantRepository.findByMissionId(mission.getId()).stream()
+                .map(SprintMissionParticipant::getAcceptance)
+                .toList();
+        if (!MissionAcceptance.isActive(MissionAcceptance.overall(responses))) {
+            throw new BusinessException(
+                    "La misión todavía no está aceptada por todas las personas que participan en ella.",
+                    "MISSION_NOT_ACCEPTED", HttpStatus.CONFLICT);
+        }
+    }
+
+    private static void applyMissionStatus(SprintMission mission, SprintMissionStatus status) {
+        mission.setStatus(status.name());
+        mission.setCompletedAt(status == SprintMissionStatus.COMPLETED ? LocalDateTime.now() : null);
     }
 
     @Transactional
@@ -147,6 +201,7 @@ public class SprintService {
                 .blockagesText(request.blockagesText())
                 .resolutionText(request.resolutionText())
                 .emotionalIndicator(request.emotionalIndicator())
+                .attemptStatus(request.attemptStatus())
                 .build();
 
         SprintDaily savedDaily = dailyRepository.save(daily);
@@ -182,8 +237,14 @@ public class SprintService {
         }
 
         // 1. Calcular Consistencia Evolutiva (1-10)
-        int completedMissionsCount = (int) missions.stream().filter(m -> "COMPLETED".equals(m.getStatus())).count();
-        double missionRatio = missions.isEmpty() ? 1.0 : (double) completedMissionsCount / missions.size();
+        // Cambiadas por acuerdo y pospuestas no son incumplimiento: salen del denominador.
+        // Tampoco cuentan las que no están aceptadas por todos sus participantes (ADR-019):
+        // una propuesta o un rechazo no es un compromiso incumplido.
+        Map<Long, MissionAcceptance.Overall> acceptance =
+                MissionAcceptance.overallByMission(participantRepository.findBySprintId(sprintId));
+        long completedMissionsCount = missions.stream().filter(m -> MissionAcceptance.countsAsCompleted(m, acceptance)).count();
+        long committedMissionsCount = missions.stream().filter(m -> MissionAcceptance.countsAsCommitted(m, acceptance)).count();
+        double missionRatio = committedMissionsCount == 0 ? 1.0 : (double) completedMissionsCount / committedMissionsCount;
         
         // Cumplimiento misiones: hasta 4 puntos
         double missionPoints = missionRatio * 4.0;
@@ -201,7 +262,7 @@ public class SprintService {
         int consistencyScore = (int) Math.round(Math.min(10.0, Math.max(1.0, missionPoints + dailyPoints + emotionalPoints)));
 
         // 2. Generar Feedback IA Adaptativo
-        String aiFeedback = generateAiSprintFeedback(sprint, missions, dailies, request, consistencyScore);
+        String aiFeedback = generateAiSprintFeedback(sprint, missions, acceptance, dailies, request, consistencyScore);
 
         SprintRetrospective retro = SprintRetrospective.builder()
                 .sprint(sprint)
@@ -243,9 +304,37 @@ public class SprintService {
         return mapToSprintResponse(sprint);
     }
 
+    private static String missionMark(SprintMission mission, Map<Long, MissionAcceptance.Overall> acceptance) {
+        MissionAcceptance.Overall overall = acceptance.getOrDefault(mission.getId(), MissionAcceptance.Overall.NONE);
+        if (overall == MissionAcceptance.Overall.PROPOSED) return "propuesta, sin aceptar por todos";
+        if (overall == MissionAcceptance.Overall.DECLINED) return "no aceptada por algún participante";
+        return missionMark(mission.getStatus());
+    }
+
+    private static String missionMark(String status) {
+        if (SprintMissionStatus.COMPLETED.is(status)) return "✓";
+        if (SprintMissionStatus.CHANGED_BY_AGREEMENT.is(status)) return "cambiada por acuerdo";
+        if (SprintMissionStatus.POSTPONED.is(status)) return "pospuesta";
+        return " ";
+    }
+
+    /** Conteo descriptivo: completadas, pendientes, cambiadas por acuerdo y pospuestas, por separado. */
+    static String missionSummary(List<SprintMission> missions) {
+        long completed = 0, changed = 0, postponed = 0, pending = 0;
+        for (SprintMission m : missions) {
+            if (SprintMissionStatus.COMPLETED.is(m.getStatus())) completed++;
+            else if (SprintMissionStatus.CHANGED_BY_AGREEMENT.is(m.getStatus())) changed++;
+            else if (SprintMissionStatus.POSTPONED.is(m.getStatus())) postponed++;
+            else pending++;
+        }
+        return String.format("Completadas: %d | Pendientes: %d | Cambiadas por acuerdo: %d | Pospuestas: %d",
+                completed, pending, changed, postponed);
+    }
+
     private String generateAiSprintFeedback(
             FamilySprint sprint,
             List<SprintMission> missions,
+            Map<Long, MissionAcceptance.Overall> acceptance,
             List<SprintDaily> dailies,
             CloseSprintRequest retroRequest,
             int consistencyScore
@@ -256,8 +345,14 @@ public class SprintService {
 
             StringBuilder mText = new StringBuilder();
             for (SprintMission m : missions) {
-                mText.append(String.format("- [%s] %s\n", "COMPLETED".equals(m.getStatus()) ? "✓" : " ", m.getDescription()));
+                mText.append(String.format("- [%s] %s\n", missionMark(m, acceptance), m.getDescription()));
             }
+            mText.append(missionSummary(missions))
+                 .append("\n(Una misión cambiada por acuerdo o pospuesta NO es un incumplimiento: ")
+                 .append("la familia decidió ajustar el plan. No la trates como fallo.)\n")
+                 .append("(Una misión propuesta y no aceptada por todos, o que alguien no aceptó, NO es un ")
+                 .append("compromiso incumplido: nunca llegó a ser un compromiso. No la trates como fallo ")
+                 .append("ni reproches a quien no la aceptó.)\n");
 
             StringBuilder dText = new StringBuilder();
             int limit = Math.min(10, dailies.size());
@@ -330,8 +425,16 @@ public class SprintService {
     }
 
     private SprintResponse mapToSprintResponse(FamilySprint sprint) {
+        List<SprintMissionParticipant> participants = participantRepository.findBySprintId(sprint.getId());
+        Map<Long, MissionAcceptance.Overall> acceptance = MissionAcceptance.overallByMission(participants);
+        Map<Long, List<MissionParticipantResponse>> participantsByMission = participants.stream()
+                .collect(Collectors.groupingBy(p -> p.getMission().getId(),
+                        Collectors.mapping(SprintService::mapParticipant, Collectors.toList())));
+
         List<SprintMissionResponse> missions = missionRepository.findBySprintId(sprint.getId()).stream()
-                .map(m -> new SprintMissionResponse(m.getId(), m.getDescription(), m.getStatus(), m.getCompletedAt()))
+                .map(m -> new SprintMissionResponse(m.getId(), m.getDescription(), m.getStatus(), m.getCompletedAt(),
+                        acceptance.getOrDefault(m.getId(), MissionAcceptance.Overall.NONE),
+                        participantsByMission.getOrDefault(m.getId(), List.of())))
                 .collect(Collectors.toList());
 
         List<SprintDailyResponse> dailies = dailyRepository.findBySprintIdOrderByCheckinDateDesc(sprint.getId()).stream()
@@ -362,6 +465,17 @@ public class SprintService {
         );
     }
 
+    private static MissionParticipantResponse mapParticipant(SprintMissionParticipant p) {
+        FamilyMember member = p.getMember();
+        String name = member.getFirstName() != null && !member.getFirstName().isBlank()
+                ? member.getFirstName() : member.getFullName();
+        return new MissionParticipantResponse(
+                member.getId(), name, p.getAcceptance(), p.getRecordedSource(),
+                p.getRecordedBy() != null ? p.getRecordedBy().getId() : null,
+                p.getRespondedAt(),
+                MissionParticipationService.canRespondForThemselves(member));
+    }
+
     private SprintDailyResponse mapToSprintDailyResponse(SprintDaily daily) {
         return new SprintDailyResponse(
                 daily.getId(),
@@ -372,6 +486,7 @@ public class SprintService {
                 daily.getBlockagesText(),
                 daily.getResolutionText(),
                 daily.getEmotionalIndicator(),
+                daily.getAttemptStatus(),
                 daily.getCreatedAt()
         );
     }

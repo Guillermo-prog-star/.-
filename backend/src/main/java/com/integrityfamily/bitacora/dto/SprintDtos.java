@@ -1,5 +1,10 @@
 package com.integrityfamily.bitacora.dto;
 
+import com.integrityfamily.domain.AttemptStatus;
+import com.integrityfamily.domain.EpistemicSource;
+import com.integrityfamily.domain.MissionAcceptance;
+import com.integrityfamily.domain.SprintMissionStatus;
+
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -21,7 +26,8 @@ public class SprintDtos {
             String blockagesText,
             String resolutionText,
             String emotionalIndicator,
-            String memberName
+            String memberName,
+            AttemptStatus attemptStatus
     ) {}
 
     public record CloseSprintRequest(
@@ -36,12 +42,38 @@ public class SprintDtos {
             Integer emotionalPersistence
     ) {}
 
+    public record UpdateMissionStatusRequest(SprintMissionStatus status) {}
+
+    /**
+     * {@code acceptance}: estado agregado de la aceptación (ADR-019): NONE (sin participantes,
+     * como antes de V116), PROPOSED, ACCEPTED o DECLINED. Es un eje separado de {@code status}.
+     */
     public record SprintMissionResponse(
             Long id,
             String description,
             String status,
-            LocalDateTime completedAt
+            LocalDateTime completedAt,
+            MissionAcceptance.Overall acceptance,
+            List<MissionParticipantResponse> participants
     ) {}
+
+    public record MissionParticipantResponse(
+            Long memberId,
+            String memberName,
+            MissionAcceptance acceptance,
+            /** OBSERVED si respondió la propia persona; TOLD_BY_OTHER si otro registró lo que dijo. */
+            EpistemicSource recordedSource,
+            Long recordedByMemberId,
+            LocalDateTime respondedAt,
+            /** false si la persona no puede iniciar sesión (sin email): otro miembro puede registrar lo que dijo. */
+            boolean hasAccount
+    ) {}
+
+    /** Participantes propuestos de una misión. Reemplaza el conjunto: los nuevos entran PROPOSED, los que siguen conservan su respuesta. */
+    public record SetMissionParticipantsRequest(List<Long> memberIds) {}
+
+    /** Respuesta a una participación: solo ACCEPTED o DECLINED. */
+    public record RespondParticipationRequest(MissionAcceptance acceptance) {}
 
     public record SprintDailyResponse(
             Long id,
@@ -52,6 +84,7 @@ public class SprintDtos {
             String blockagesText,
             String resolutionText,
             String emotionalIndicator,
+            AttemptStatus attemptStatus,
             LocalDateTime createdAt
     ) {}
 

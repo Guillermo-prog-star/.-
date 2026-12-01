@@ -41,6 +41,7 @@ class FamilyContextEngineTest {
     @Mock FamilyLogbookRepository               logbookRepository;
     @Mock CriticalDayRepository                 crisisRepository;
     @Mock FamilySprintRepository                sprintRepository;
+    @Mock SprintMissionParticipantRepository    participantRepository;
     @Mock FamilyRitualRepository                ritualRepository;
     @Spy  ObjectMapper                          objectMapper = new ObjectMapper();
 
@@ -121,9 +122,23 @@ class FamilyContextEngineTest {
         }
 
         @Test
-        @DisplayName("sin entradas en ningún repositorio → BAJA")
-        void noEvents_baja() {
+        @DisplayName("sin entradas y familia con más de 7 días → BAJA")
+        void noEvents_establishedFamily_baja() {
+            Family established = Family.builder().id(FAM).name("Familia Establecida")
+                    .createdAt(LocalDateTime.now().minusDays(30)).build();
+            when(familyRepository.findById(FAM)).thenReturn(Optional.of(established));
+
             assertThat(engine.compute(FAM, false).connectionLevel()).isEqualTo("BAJA");
+        }
+
+        @Test
+        @DisplayName("sin entradas pero familia con menos de 7 días → MEDIA, no BAJA (no ha tenido ni una semana completa)")
+        void noEvents_brandNewFamily_media() {
+            Family brandNew = Family.builder().id(FAM).name("Familia Nueva")
+                    .createdAt(LocalDateTime.now()).build();
+            when(familyRepository.findById(FAM)).thenReturn(Optional.of(brandNew));
+
+            assertThat(engine.compute(FAM, false).connectionLevel()).isEqualTo("MEDIA");
         }
     }
 
@@ -334,9 +349,22 @@ class FamilyContextEngineTest {
     // ─────────────────────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("sin ninguna actividad registrada → daysWithoutActivity=999")
-    void noActivity_returns999() {
-        assertThat(engine.compute(FAM, false).daysWithoutActivity()).isEqualTo(999);
+    @DisplayName("familia recién creada sin actividad → daysWithoutActivity=0 (no el centinela 999 de antes)")
+    void newFamilyNoActivity_returnsZero() {
+        Family brandNew = Family.builder().id(FAM).name("Familia Nueva").createdAt(LocalDateTime.now()).build();
+        when(familyRepository.findById(FAM)).thenReturn(Optional.of(brandNew));
+
+        assertThat(engine.compute(FAM, false).daysWithoutActivity()).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("familia creada hace 20 días sin actividad → daysWithoutActivity=20, usando su fecha de creación como base")
+    void oldFamilyNoActivity_usesCreatedAtAsBaseline() {
+        Family created20DaysAgo = Family.builder().id(FAM).name("Familia Antigua")
+                .createdAt(LocalDateTime.now().minusDays(20)).build();
+        when(familyRepository.findById(FAM)).thenReturn(Optional.of(created20DaysAgo));
+
+        assertThat(engine.compute(FAM, false).daysWithoutActivity()).isEqualTo(20);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -371,7 +399,11 @@ class FamilyContextEngineTest {
     @Test
     @DisplayName("connectionLevel=BAJA → recomendaciones incluyen actividad presencial")
     void lowConnection_recommendationPresent() {
-        // sin entradas → connectionLevel=BAJA
+        // sin entradas + familia establecida (>7 días) → connectionLevel=BAJA
+        Family established = Family.builder().id(FAM).name("Familia Establecida")
+                .createdAt(LocalDateTime.now().minusDays(30)).build();
+        when(familyRepository.findById(FAM)).thenReturn(Optional.of(established));
+
         List<String> recs = engine.compute(FAM, false).recommendations();
 
         assertThat(recs).anyMatch(r -> r.contains("actividad presencial"));
@@ -430,6 +462,49 @@ class FamilyContextEngineTest {
             assertThat(block).contains("MEJORANDO");
             assertThat(block).contains("Racha actual: 5 días");
             assertThat(block).contains("Sin actividad: 1 días");
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // sprintProgress (ADR-019: aceptación por participante)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("sprintProgress")
+    class SprintProgress {
+
+        private SprintMission mission(long id, String status) {
+            return SprintMission.builder().id(id).description("m" + id).status(status).build();
+        }
+
+        @Test
+        @DisplayName("una misión propuesta y no aceptada por todos no entra al denominador")
+        void unacceptedMissionIsExcluded() {
+            SprintMission done = mission(1L, "COMPLETED");
+            SprintMission proposed = mission(2L, "PENDING");
+            SprintMission pending = mission(3L, "PENDING");
+            FamilySprint sprint = FamilySprint.builder().id(50L)
+                    .missions(new java.util.ArrayList<>(List.of(done, proposed, pending))).build();
+            when(sprintRepository.findActiveSprintForFamily(FAM)).thenReturn(Optional.of(sprint));
+            when(participantRepository.findBySprintId(50L)).thenReturn(List.of(
+                    SprintMissionParticipant.builder().mission(proposed).acceptance(MissionAcceptance.PROPOSED).build()));
+
+            // 1 completada de 2 comprometidas (la propuesta queda fuera) → 50 %, no 33 %
+            assertThat(engine.compute(FAM, false).sprintProgress()).isEqualTo(50.0);
+        }
+
+        @Test
+        @DisplayName("una misión aceptada por todos cuenta como cualquier otra")
+        void acceptedMissionCounts() {
+            SprintMission done = mission(1L, "COMPLETED");
+            SprintMission accepted = mission(2L, "PENDING");
+            FamilySprint sprint = FamilySprint.builder().id(50L)
+                    .missions(new java.util.ArrayList<>(List.of(done, accepted))).build();
+            when(sprintRepository.findActiveSprintForFamily(FAM)).thenReturn(Optional.of(sprint));
+            when(participantRepository.findBySprintId(50L)).thenReturn(List.of(
+                    SprintMissionParticipant.builder().mission(accepted).acceptance(MissionAcceptance.ACCEPTED).build()));
+
+            assertThat(engine.compute(FAM, false).sprintProgress()).isEqualTo(50.0);
         }
     }
 }

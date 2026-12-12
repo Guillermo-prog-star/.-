@@ -41,7 +41,7 @@ cualquier rama a `main` no cambia nada en prod.
   a medias — habría que resolverla aparte antes de nada). El salto "V107→V112" es la hipótesis;
   esto lo confirma o lo corrige.
 
-- [ ] **A.2 — Rama de producción.** Estado de ramas al 2026-09-08:
+- [x] **A.2 — Rama de producción.** ✅ Revisado 2026-12-01 (ver nota abajo). Estado de ramas al 2026-09-08 (histórico):
   - `main` local (`38bede4`) **diverge** de `origin/main` (`126673b`).
   - `principal` (`b502f4b`) sincronizada con su origin.
   - `feature/v1.2-micro-simulations` (`9fb48d7`) → **72 commits** por delante de `origin/principal`.
@@ -58,6 +58,22 @@ cualquier rama a `main` no cambia nada en prod.
   ls backend/src/main/resources/db/migration/ | sort -V | tail -20
   ```
   Comparar con A.1. El conjunto V(prod+1)…V112 es lo que Flyway ejecutará en el primer boot.
+
+> **Estado 2026-12-01 (A.2 + A.3 hechos; A.1 pendiente del usuario):**
+> - `feature/v1.2-micro-simulations` (`340071d`, pusheada) **contiene todo**: 0 commits de
+>   `origin/main`, `origin/principal` ni `main` local fuera de ella. Le lleva 103 commits a
+>   `origin/main` y 101 a `origin/principal`.
+> - `origin/main → feature` es **fast-forward** posible: no hay que resolver divergencias. La
+>   divergencia de `main` local (11 commits) también está contenida en la feature.
+> - Última migración por rama: `origin/main` y `origin/principal` = **V81**, `main` local = V87,
+>   feature = **V116**. La hipótesis "prod en V106, salto V107→V112" del original queda
+>   **sin confirmar**: la imagen `v1.1.9` pudo construirse desde cualquier rama. Solo A.1 dice
+>   desde dónde arranca el salto (en el peor caso V82→V116, 34 migraciones).
+> - Migraciones con `ADD COLUMN` **sin guard** (fallan si la columna ya existe por
+>   `ddl-auto: update`): V84, V89, V91, V97, V103, V105, V111, V114, V115. Solo V107 y V112
+>   son idempotentes. Es justo lo que el ensayo de la Fase C tiene que ejercitar.
+> - Perfil `prod`: `application-prod.yml` fija `ddl-auto: update` y tiene precedencia sobre el
+>   bloque `on-profile: prod` de `application.yml` (`validate`). Hoy en prod manda `update`.
 
 ---
 

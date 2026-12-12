@@ -28,9 +28,10 @@ import java.util.stream.Collectors;
  *   B — cumpliendo misiones actuales (adherencia normal)
  *   C — intervención intensiva (máximo compromiso)
  *
- * Los valores proyectados son estimaciones basadas en la pendiente histórica del ICF
- * y en coeficientes de impacto validados clínicamente. No son predicciones deterministas;
- * se expresan con rangos de incertidumbre para reflejar la complejidad real del sistema familiar.
+ * Es una extrapolación ilustrativa, no una predicción: parte de la pendiente histórica del ICF
+ * y de coeficientes de impacto SUPUESTOS (B_BOOST, C_BOOST, DECAY_FACTOR, *_UNCERTAINTY), que no
+ * se han medido ni validado en familias reales. Por eso la respuesta no lleva probabilidades por
+ * escenario y declara sus supuestos en {@code assumptions} (Regla V1.1.1: hipótesis, no evidencia).
  */
 @Service
 @Slf4j
@@ -42,6 +43,8 @@ public class FamilyScenarioProjectionService {
     private final ImprovementPlanRepository planRepository;
 
     // ── Coeficientes de impacto por escenario (puntos ICF / 4 semanas) ────────
+    // Valores supuestos del modelo, sin medición empírica detrás. Si cambian, revisar el texto
+    // de buildAssumptions() — la familia lo ve tal cual.
 
     // Escenario A: la pendiente histórica se mantiene sin cambio
     // Escenario B: las misiones generan +3 a +6 puntos / 4 semanas según adherencia
@@ -51,7 +54,7 @@ public class FamilyScenarioProjectionService {
     // Amortiguación por periodo (los cambios se desaceleran con el tiempo)
     private static final double DECAY_FACTOR = 0.80;
 
-    // Incertidumbre base por escenario (± puntos ICF)
+    // Margen fijo por escenario (± puntos ICF) — no es un intervalo de confianza estadístico
     private static final double A_UNCERTAINTY = 8.0;
     private static final double B_UNCERTAINTY = 6.0;
     private static final double C_UNCERTAINTY = 5.0;
@@ -80,11 +83,13 @@ public class FamilyScenarioProjectionService {
 
         String pivot = buildPivotMessage(a, b, c, baseline);
         String opportunity = buildOpportunityWindow(slope, lts);
+        List<String> assumptions = buildAssumptions(evals.size(), lts);
 
         log.info("[SCENARIOS] Proyección completada. Base ICF={}, pendiente={}pts/4sem", baseline, slope);
 
         return new FamilyScenarioResponse(
-            familyId, baseline, a, b, c, pivot, opportunity, LocalDateTime.now());
+            familyId, baseline, a, b, c, pivot, opportunity,
+            evals.size(), assumptions, LocalDateTime.now());
     }
 
     // ─── Escenario A — Sin intervención ───────────────────────────────────────
@@ -102,7 +107,6 @@ public class FamilyScenarioProjectionService {
 
         String direction = classifyDirection(w12 - baseline);
         String riskLevel = estimateRisk(w12, lts);
-        int probability = computeProbabilityA(effectiveSlope, lts);
 
         List<String> actions = new ArrayList<>();
         actions.add("No cambiar nada en la dinámica familiar actual");
@@ -115,7 +119,7 @@ public class FamilyScenarioProjectionService {
         String narrative = buildNarrativeA(baseline, w12, effectiveSlope, riskLevel, lts);
 
         return new Scenario(
-            "Sin intervención", "A", probability, direction,
+            "Sin intervención", "A", direction,
             projectionPoint(4, w4, A_UNCERTAINTY, lts),
             projectionPoint(8, w8, A_UNCERTAINTY * 1.2, lts),
             projectionPoint(12, w12, A_UNCERTAINTY * 1.5, lts),
@@ -142,7 +146,6 @@ public class FamilyScenarioProjectionService {
 
         String direction = classifyDirection(w12 - baseline);
         String riskLevel = estimateRisk(w12, lts);
-        int probability = 65;
 
         List<String> actions = new ArrayList<>();
         if (hasPlan) {
@@ -157,7 +160,7 @@ public class FamilyScenarioProjectionService {
         String narrative = buildNarrativeB(baseline, w12, planBoost, hasPlan, riskLevel);
 
         return new Scenario(
-            "Cumpliendo misiones actuales", "B", probability, direction,
+            "Cumpliendo misiones actuales", "B", direction,
             projectionPoint(4, w4, B_UNCERTAINTY, lts),
             projectionPoint(8, w8, B_UNCERTAINTY * 1.1, lts),
             projectionPoint(12, w12, B_UNCERTAINTY * 1.3, lts),
@@ -182,12 +185,11 @@ public class FamilyScenarioProjectionService {
 
         String direction = classifyDirection(w12 - baseline);
         String riskLevel = estimateRisk(w12, lts);
-        int probability = 40;
 
         List<String> actions = new ArrayList<>();
         actions.add("Completar el 100% de las misiones del plan de mejora");
         actions.add("Realizar mínimo 3 conversaciones profundas por semana");
-        actions.add("Activar el protocolo de sprint familiar intensivo (21 días)");
+        actions.add("Encadenar sprints familiares de 15 días sin pausas entre ellos");
         actions.add("Incorporar al Consultor IA en cada dificultad que surja");
         actions.add("Evaluar el ICF cada 2 semanas para ajustar el plan en tiempo real");
 
@@ -199,7 +201,7 @@ public class FamilyScenarioProjectionService {
         String narrative = buildNarrativeC(baseline, w12, riskLevel, lts);
 
         return new Scenario(
-            "Intervención intensiva", "C", probability, direction,
+            "Intervención intensiva", "C", direction,
             projectionPoint(4, w4, C_UNCERTAINTY, lts),
             projectionPoint(8, w8, C_UNCERTAINTY * 1.1, lts),
             projectionPoint(12, w12, C_UNCERTAINTY * 1.2, lts),
@@ -219,17 +221,15 @@ public class FamilyScenarioProjectionService {
             return String.format(
                 "Si la familia mantiene su ritmo actual sin cambios significativos, " +
                 "el ICF podría mantenerse alrededor de %.0f en 12 semanas. " +
-                "Sin embargo, las señales sutiles detectadas indican que la estabilidad actual " +
-                "es frágil y podría revertirse ante cualquier evento estresante. " +
+                "Una tendencia estable no garantiza que se sostenga ante un evento estresante. " +
                 "El riesgo estimado al final del periodo sería %s.",
                 w12, risk.toLowerCase());
         }
         return String.format(
             "Si la tendencia actual continúa sin intervención, " +
             "el ICF podría caer de %.0f a %.0f en las próximas 12 semanas (%.0f puntos). " +
-            "Esto aumentaría la probabilidad de conflictos recurrentes y distanciamiento emocional. " +
             "El riesgo estimado al final del periodo sería %s. " +
-            "La buena noticia es que esta trayectoria aún puede cambiar.",
+            "Es una extrapolación de la tendencia, no un destino: puede cambiar.",
             baseline, w12, Math.abs(w12 - baseline), risk.toLowerCase());
     }
 
@@ -241,8 +241,7 @@ public class FamilyScenarioProjectionService {
             "el ICF podría crecer de %.0f a %.0f en 12 semanas (+%.0f puntos). " +
             "Las dimensiones de comunicación y emociones son las que más responden " +
             "a este nivel de intervención. " +
-            "El riesgo estimado al final del periodo sería %s. " +
-            "Este escenario es el más probable si la familia mantiene su compromiso habitual.",
+            "El riesgo estimado al final del periodo sería %s.",
             planRef, baseline, w12, w12 - baseline, risk.toLowerCase());
     }
 
@@ -257,8 +256,7 @@ public class FamilyScenarioProjectionService {
         return String.format(
             "Con un compromiso máximo — misiones completadas, sprints intensivos y conversaciones " +
             "profundas regulares — el ICF podría alcanzar %.0f en 12 semanas (+%.0f puntos desde %.0f). " +
-            "Este escenario requiere esfuerzo sostenido de todos los miembros, " +
-            "pero genera el cambio más profundo y duradero.%s " +
+            "Este escenario requiere esfuerzo sostenido de todos los miembros.%s " +
             "El riesgo estimado al final del periodo sería %s.",
             w12, w12 - baseline, baseline, critDimMsg, risk.toLowerCase());
     }
@@ -268,24 +266,45 @@ public class FamilyScenarioProjectionService {
     private String buildPivotMessage(Scenario a, Scenario b, Scenario c, double baseline) {
         double gapBC = c.week12().icfProjected() - a.week12().icfProjected();
         return String.format(
-            "La diferencia entre no hacer nada y actuar con intensidad es de %.0f puntos de ICF " +
-            "en solo 12 semanas. El futuro de esta familia no está escrito: " +
-            "cada misión cumplida, cada conversación profunda y cada sprint completado " +
-            "aleja el Escenario A y acerca el Escenario C.",
+            "Con los supuestos de este modelo, la distancia entre el Escenario A y el Escenario C " +
+            "a 12 semanas es de %.0f puntos de ICF. Es una comparación ilustrativa, no una promesa: " +
+            "lo que realmente ocurra lo mostrarán las próximas evaluaciones de la familia.",
             gapBC);
     }
 
     private String buildOpportunityWindow(double slope, FamilyLongitudinalState lts) {
         if (slope < -5) {
-            return "Ventana crítica: las próximas 4 semanas son determinantes. " +
-                   "Intervenir ahora puede revertir la pendiente antes de que el patrón se consolide.";
+            return "La tendencia reciente es descendente. Conversarlo en familia en las próximas " +
+                   "4 semanas y volver a evaluar permite ver si continúa o fue algo puntual.";
         }
         if (lts != null && Boolean.TRUE.equals(lts.getCommunicationCollapseActive())) {
-            return "Ventana urgente: el colapso comunicacional activo tiene una ventana de 2-3 semanas " +
-                   "antes de que los patrones de evitación se vuelvan estructurales.";
+            return "Hay una señal activa de colapso comunicacional. Conviene atenderla pronto; " +
+                   "el sistema no puede estimar cuánto tiempo queda antes de que se consolide.";
         }
-        return "Ventana abierta: no hay urgencia crítica, pero actuar en las próximas 8 semanas " +
-               "maximiza el impacto de cada misión y previene que las señales sutiles detectadas se consoliden.";
+        return "Sin señales de urgencia. Volver a evaluar en unas 8 semanas permite contrastar " +
+               "esta proyección con lo que realmente ocurra.";
+    }
+
+    // ─── Supuestos declarados ─────────────────────────────────────────────────
+
+    /** Lo que la familia debe saber para no leer la proyección como una predicción. */
+    private List<String> buildAssumptions(int evaluationsUsed, FamilyLongitudinalState lts) {
+        List<String> out = new ArrayList<>();
+        if (evaluationsUsed == 0) {
+            out.add(lts != null && lts.getIcfCurrent() != null
+                ? "No hay evaluaciones finalizadas: se parte del último ICF registrado y no hay tendencia medible."
+                : "No hay evaluaciones finalizadas: se parte de un ICF de referencia de 60, no de un dato de esta familia.");
+        } else if (evaluationsUsed == 1) {
+            out.add("Con una sola evaluación no hay tendencia medible: se asume que el ICF no sube ni baja por sí solo.");
+        } else {
+            out.add(String.format("La tendencia sale de %d evaluaciones finalizadas.", evaluationsUsed));
+        }
+        out.add(String.format(java.util.Locale.ROOT,
+            "Las mejoras de los escenarios B (+%.1f puntos cada 4 semanas) y C (+%.0f) son supuestos " +
+            "del modelo: no se han medido en familias reales.", B_BOOST_PER_PERIOD, C_BOOST_PER_PERIOD));
+        out.add("Los rangos mínimo–máximo son márgenes fijos del modelo, no intervalos de confianza.");
+        out.add("No se muestran probabilidades: no hay datos para estimar qué escenario es más probable.");
+        return out;
     }
 
     // ─── Helpers de cálculo ───────────────────────────────────────────────────
@@ -348,12 +367,6 @@ public class FamilyScenarioProjectionService {
         if (lts.getConsecutiveDeteriorations() != null && lts.getConsecutiveDeteriorations() >= 3) penalty += 2.0;
         if (lts.getCrisisCount30d() != null && lts.getCrisisCount30d() >= 1) penalty += 2.5;
         return penalty;
-    }
-
-    private int computeProbabilityA(double effectiveSlope, FamilyLongitudinalState lts) {
-        if (effectiveSlope < -5) return 70;
-        if (effectiveSlope < 0)  return 55;
-        return 30;
     }
 
     private ProjectionPoint projectionPoint(int week, double icf, double uncertainty,

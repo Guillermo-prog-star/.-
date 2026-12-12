@@ -353,7 +353,6 @@
 .scenario-head-left { display: flex; align-items: center; gap: .75rem; }
 .sc-icon { font-size: 1.3rem; }
 .sc-label { font-size: .82rem; font-weight: 700; color: rgba(255,255,255,.85); }
-.sc-prob { font-size: .65rem; color: rgba(255,255,255,.3); margin-top: .1rem; }
 .scenario-head-right { display: flex; align-items: center; gap: .75rem; }
 .sc-icf-12w { display: flex; flex-direction: column; align-items: flex-end; }
 .sc-icf-12w span:first-child { font-size: 1.4rem; font-weight: 900; }
@@ -435,6 +434,20 @@
   background: rgba(251,191,36,.04);
   border: 1px solid rgba(251,191,36,.15);
   font-size: .75rem; color: rgba(255,255,255,.5); line-height: 1.5;
+}
+
+.scenarios-assumptions {
+  padding: .75rem 1rem;
+  margin-bottom: 1rem;
+  border-radius: .75rem;
+  background: rgba(255,255,255,.03);
+  border: 1px dashed rgba(255,255,255,.15);
+  font-size: .72rem; color: rgba(255,255,255,.55); line-height: 1.5;
+}
+.scenarios-assumptions ul { margin: 0; padding-left: 1.1rem; }
+.assumptions-label {
+  font-size: .6rem; font-weight: 900; letter-spacing: .08em;
+  text-transform: uppercase; color: rgba(251,191,36,.7); margin-bottom: .35rem;
 }
 
 /* ── Narrativa ────────────────────────────────────────────────────────────────── */

@@ -25,7 +25,7 @@ public class FamilyPrediction {
     private String description;
 
     @Column(nullable = false)
-    private Integer confidence; // 0-100
+    private Integer confidence; // 0-100 — prioridad de orden heurística, NO probabilidad; no se expone en el DTO
 
     @Column(name = "time_horizon", length = 30)
     private String timeHorizon;

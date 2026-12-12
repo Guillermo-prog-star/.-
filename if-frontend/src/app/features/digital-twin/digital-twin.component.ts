@@ -148,7 +148,8 @@ const RICHNESS_LABELS: Record<string, { label: string; color: string }> = {
           <!-- Predicciones activas -->
           @if (twin()!.activePredictions.length) {
             <div class="section">
-              <div class="section-title">🔮 Predicciones activas</div>
+              <div class="section-title">🔮 Señales para atender</div>
+              <p class="section-note">Reglas simples sobre sus registros recientes, no predicciones con probabilidad.</p>
               <div class="predictions-list">
                 @for (pred of twin()!.activePredictions; track pred.id) {
                   <div class="pred-card" [style.background]="predBg(pred.predictionType)"
@@ -161,9 +162,6 @@ const RICHNESS_LABELS: Record<string, { label: string; color: string }> = {
                           <div class="pc-horizon">{{ pred.timeHorizon }}</div>
                         }
                       </div>
-                      <div class="pc-confidence" [style.color]="predColor(pred.predictionType)">
-                        {{ pred.confidence }}%
-                      </div>
                     </div>
                     @if (pred.description) {
                       <p class="pc-desc">{{ pred.description }}</p>
@@ -174,11 +172,6 @@ const RICHNESS_LABELS: Record<string, { label: string; color: string }> = {
                         {{ pred.recommendedAction }}
                       </div>
                     }
-                    <!-- Barra de confianza -->
-                    <div class="pc-conf-bar">
-                      <div class="pcb-fill" [style.width.%]="pred.confidence"
-                                            [style.background]="predColor(pred.predictionType)"></div>
-                    </div>
                   </div>
                 }
               </div>
@@ -188,16 +181,10 @@ const RICHNESS_LABELS: Record<string, { label: string; color: string }> = {
           <!-- Patrones detectados -->
           @if (twin()!.detectedPatterns.length) {
             <div class="section">
-              <div class="section-title">🔁 Patrones conductuales detectados</div>
+              <div class="section-title">🔁 Patrones observados</div>
               <div class="patterns-list">
                 @for (p of twin()!.detectedPatterns; track p.pattern) {
                   <div class="pattern-item">
-                    <div class="pi-header">
-                      <span class="pi-conf">{{ p.confidence }}% certeza</span>
-                      <div class="pi-bar">
-                        <div class="pib-fill" [style.width.%]="p.confidence"></div>
-                      </div>
-                    </div>
                     <p class="pi-desc">{{ p.description }}</p>
                   </div>
                 }
@@ -208,15 +195,15 @@ const RICHNESS_LABELS: Record<string, { label: string; color: string }> = {
           <!-- Correlaciones -->
           @if (twin()!.correlations.length) {
             <div class="section">
-              <div class="section-title">🔗 Correlaciones identificadas</div>
+              <div class="section-title">🔗 Coincidencias observadas</div>
+              <p class="section-note">Aparecen juntas en sus datos; eso no significa que una cause la otra.</p>
               @for (c of twin()!.correlations; track c.trigger) {
                 <div class="corr-item">
                   <div class="ci-left">
                     <div class="ci-trigger">{{ c.trigger }}</div>
-                    <div class="ci-arrow">→ {{ c.lagDays }} días después →</div>
+                    <div class="ci-arrow">y también</div>
                     <div class="ci-effect">{{ c.effect }}</div>
                   </div>
-                  <div class="ci-conf">{{ c.confidence }}%</div>
                 </div>
               }
             </div>
@@ -341,6 +328,7 @@ const RICHNESS_LABELS: Record<string, { label: string; color: string }> = {
     /* Secciones */
     .section { margin-bottom: 24px; }
     .section-title { font-size: 14px; font-weight: 700; margin-bottom: 14px; color: var(--if-text-primary, #ddd); }
+    .section-note  { font-size: 11px; color: var(--if-text-secondary, #888); margin: -8px 0 12px; }
 
     /* Predicciones */
     .predictions-list { display: flex; flex-direction: column; gap: 12px; }
@@ -355,20 +343,13 @@ const RICHNESS_LABELS: Record<string, { label: string; color: string }> = {
     .pc-meta   { flex: 1; }
     .pc-title  { font-size: 14px; font-weight: 700; margin-bottom: 2px; }
     .pc-horizon{ font-size: 11px; color: var(--if-text-secondary, #888); }
-    .pc-confidence { font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; flex-shrink: 0; }
     .pc-desc   { font-size: 13px; color: var(--if-text-secondary, #bbb); margin: 0 0 10px; line-height: 1.5; }
     .pc-action { font-size: 13px; color: var(--if-text-secondary, #aaa); display: flex; gap: 8px; margin-bottom: 10px; font-style: italic; }
     .pca-arrow { font-style: normal; font-weight: 700; }
-    .pc-conf-bar { height: 3px; border-radius: 99px; background: rgba(255,255,255,0.07); }
-    .pcb-fill    { height: 100%; border-radius: 99px; transition: width 0.5s; }
 
     /* Patrones */
     .patterns-list { display: flex; flex-direction: column; gap: 10px; }
     .pattern-item { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 14px; }
-    .pi-header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-    .pi-conf   { font-size: 11px; font-weight: 700; color: #a5b4fc; white-space: nowrap; }
-    .pi-bar    { flex: 1; height: 3px; background: rgba(255,255,255,0.07); border-radius: 99px; }
-    .pib-fill  { height: 100%; background: #6366f1; border-radius: 99px; }
     .pi-desc   { font-size: 13px; color: var(--if-text-secondary, #bbb); margin: 0; line-height: 1.5; }
 
     /* Correlaciones */
@@ -378,7 +359,6 @@ const RICHNESS_LABELS: Record<string, { label: string; color: string }> = {
     .ci-trigger{ font-size: 13px; font-weight: 700; color: var(--if-text-primary, #ccc); }
     .ci-arrow  { font-size: 11px; color: var(--if-text-secondary, #888); margin: 2px 0; }
     .ci-effect { font-size: 13px; color: #86efac; }
-    .ci-conf   { font-size: 13px; font-weight: 700; color: var(--if-text-secondary, #888); white-space: nowrap; }
 
     /* Footer */
     .dt-footer { margin-top: 20px; text-align: right; }

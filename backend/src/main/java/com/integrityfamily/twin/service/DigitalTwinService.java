@@ -133,13 +133,14 @@ public class DigitalTwinService {
             boolean collapse = Boolean.TRUE.equals(lts.getCommunicationCollapseActive());
 
             if (detCount >= 2 || crisis30d >= 1 || collapse) {
-                int confidence = Math.min(95, 40 + detCount * 15 + crisis30d * 20 + (collapse ? 25 : 0));
+                // Prioridad de orden interna (heurística), no una probabilidad — no se expone.
+                int priority = Math.min(95, 40 + detCount * 15 + crisis30d * 20 + (collapse ? 25 : 0));
                 preds.add(FamilyPrediction.builder()
                     .familyId(fid)
                     .predictionType("TENSION_RISK")
                     .title("Riesgo de tensión en los próximos 14 días")
                     .description("Los patrones recientes sugieren que la familia podría enfrentar un período de mayor estrés relacional.")
-                    .confidence(confidence)
+                    .confidence(priority)
                     .timeHorizon("próximos 14 días")
                     .recommendedAction("Activa el ritual semanal esta semana. Dedicar 20 minutos a escucharse sin agenda específica.")
                     .status("ACTIVE")
@@ -245,15 +246,15 @@ public class DigitalTwinService {
         long totalEvents   = grat.size() + evid.size();
         if (totalEvents > 5 && weekendEvents * 100 / totalEvents > 60) {
             patterns.add(new DigitalTwinDto.DetectedPattern(
-                "WEEKEND_BONDING", (int)(weekendEvents), 75,
-                "Esta familia se conecta principalmente los fines de semana. El 60%+ de su actividad ocurre entre viernes y domingo."));
+                "WEEKEND_BONDING", (int)(weekendEvents),
+                "Más del 60% de la actividad registrada de esta familia ocurre entre viernes y domingo."));
         }
 
         // Patrón: crisis estacional
         if (crises.size() >= 3) {
             patterns.add(new DigitalTwinDto.DetectedPattern(
-                "CRISIS_CYCLE", crises.size(), 65,
-                "Se han registrado " + crises.size() + " episodios de tensión. El gemelo está monitoreando su periodicidad."));
+                "CRISIS_CYCLE", crises.size(),
+                "Se han registrado " + crises.size() + " episodios de tensión. Aún no hay datos para saber si siguen un ciclo."));
         }
 
         // Patrón: gratitud como mecanismo de recuperación
@@ -266,8 +267,8 @@ public class DigitalTwinService {
                     .count();
             if (gratAfterCrisis >= 1) {
                 patterns.add(new DigitalTwinDto.DetectedPattern(
-                    "GRATITUDE_AS_RECOVERY", (int)gratAfterCrisis, 80,
-                    "Esta familia usa la gratitud como mecanismo de recuperación tras tensiones. Es una fortaleza significativa."));
+                    "GRATITUDE_AS_RECOVERY", (int)gratAfterCrisis,
+                    "En " + gratAfterCrisis + " ocasión(es) hubo registros de gratitud en la semana siguiente a una tensión."));
             }
         }
 
@@ -275,15 +276,15 @@ public class DigitalTwinService {
         long photoEvid = evid.stream().filter(e -> EvidenceType.PHOTO.equals(e.getEvidenceType())).count();
         if (photoEvid > 3) {
             patterns.add(new DigitalTwinDto.DetectedPattern(
-                "VISUAL_DOCUMENTATION", (int)photoEvid, 70,
-                "Esta familia prefiere documentar sus momentos con fotos. Lo visual es su lenguaje de memoria natural."));
+                "VISUAL_DOCUMENTATION", (int)photoEvid,
+                "Esta familia ha documentado " + photoEvid + " momentos con fotos."));
         }
 
         // Patrón de mejora si hay LTS
         if (lts != null && lts.getConsecutiveImprovements() != null && lts.getConsecutiveImprovements() >= 3) {
             patterns.add(new DigitalTwinDto.DetectedPattern(
-                "SUSTAINED_IMPROVEMENT", lts.getConsecutiveImprovements(), 85,
-                "La familia muestra " + lts.getConsecutiveImprovements() + " ciclos consecutivos de mejora. Patrón de resiliencia creciente."));
+                "SUSTAINED_IMPROVEMENT", lts.getConsecutiveImprovements(),
+                "La familia muestra " + lts.getConsecutiveImprovements() + " ciclos consecutivos de mejora del ICF."));
         }
 
         return patterns;
@@ -301,19 +302,19 @@ public class DigitalTwinService {
         if (lts != null && lts.getInactivityDays() != null && lts.getInactivityDays() > 7
                 && lts.getConsecutiveDeteriorations() != null && lts.getConsecutiveDeteriorations() > 0) {
             corrs.add(new DigitalTwinDto.Correlation(
-                "Períodos de inactividad", "Deterioro del ICF", 7, 72));
+                "Períodos de inactividad", "Deterioro del ICF"));
         }
 
         // Correlación: gratitudes → mejora comunicación
         if (!grat.isEmpty() && lts != null && lts.getConsecutiveImprovements() != null && lts.getConsecutiveImprovements() > 0) {
             corrs.add(new DigitalTwinDto.Correlation(
-                "Práctica de gratitud", "Mejora en comunicación", 3, 68));
+                "Práctica de gratitud", "Mejora del ICF"));
         }
 
         // Correlación: crisis → aumento de bitácora
         if (!crises.isEmpty() && !logs.isEmpty()) {
             corrs.add(new DigitalTwinDto.Correlation(
-                "Registro de crisis", "Incremento de reflexión en bitácora", 2, 60));
+                "Registro de crisis", "Reflexiones en la bitácora"));
         }
 
         return corrs;
@@ -330,8 +331,8 @@ public class DigitalTwinService {
                     .collect(Collectors.joining("\n"));
 
             String corrSummary = correlations.stream()
-                    .map(c -> "• Cuando " + c.trigger().toLowerCase() + ", " + c.effect().toLowerCase()
-                            + " ocurre ~" + c.lagDays() + " días después.")
+                    .map(c -> "• En sus datos aparecen juntos: " + c.trigger().toLowerCase() + " y "
+                            + c.effect().toLowerCase() + " (coincidencia observada, no una causa demostrada).")
                     .collect(Collectors.joining("\n"));
 
             String prompt = """
@@ -500,7 +501,7 @@ public class DigitalTwinService {
                 parseCorrelations(twin.getCorrelations()),
                 predictions.stream().map(p -> new DigitalTwinDto.PredictionDto(
                         p.getId(), p.getPredictionType(), p.getTitle(),
-                        p.getDescription(), p.getConfidence(), p.getTimeHorizon(),
+                        p.getDescription(), p.getTimeHorizon(),
                         p.getRecommendedAction(), p.getStatus()
                 )).collect(Collectors.toList()),
                 twin.getComputedAt()

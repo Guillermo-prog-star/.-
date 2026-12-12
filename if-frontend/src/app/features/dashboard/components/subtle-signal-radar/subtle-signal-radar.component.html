@@ -185,6 +185,16 @@
           <span class="baseline-tag">{{ icfLabel(scenarios()!.icfBaseline) }}</span>
         </div>
 
+        <!-- Supuestos: la proyección es ilustrativa, no una predicción -->
+        <div class="scenarios-assumptions">
+          <div class="assumptions-label">Proyección ilustrativa, no una predicción</div>
+          <ul>
+            @for (s of scenarios()!.assumptions; track $index) {
+              <li>{{ s }}</li>
+            }
+          </ul>
+        </div>
+
         <!-- Árbol de escenarios -->
         <div class="scenarios-tree">
           @for (sc of [scenarios()!.scenarioA, scenarios()!.scenarioB, scenarios()!.scenarioC]; track sc.code) {
@@ -196,7 +206,6 @@
                   <span class="sc-icon">{{ scenarioIcon(sc.code) }}</span>
                   <div>
                     <div class="sc-label">{{ sc.label }}</div>
-                    <div class="sc-prob">Probabilidad {{ sc.probabilityPercent }}%</div>
                   </div>
                 </div>
                 <div class="scenario-head-right">

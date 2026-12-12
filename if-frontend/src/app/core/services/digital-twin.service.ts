@@ -5,15 +5,12 @@ import { Observable } from 'rxjs';
 export interface DetectedPattern {
   pattern: string;
   frequency: number;
-  confidence: number;
   description: string;
 }
 
 export interface Correlation {
   trigger: string;
   effect: string;
-  lagDays: number;
-  confidence: number;
 }
 
 export interface PredictionDto {
@@ -21,7 +18,6 @@ export interface PredictionDto {
   predictionType: string;
   title: string;
   description: string | null;
-  confidence: number;
   timeHorizon: string | null;
   recommendedAction: string | null;
   status: string;

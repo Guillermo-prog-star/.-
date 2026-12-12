@@ -84,18 +84,19 @@ class FamilyNarrativeServiceTest {
                 new FamilyScenarioResponse.DimensionProjection("emociones", 65.0, 67.0, 2.0, "IMPROVE");
 
         FamilyScenarioResponse.Scenario scenA = new FamilyScenarioResponse.Scenario(
-                "Sin intervención", "A", 55, "SLIGHT_DECLINE",
+                "Sin intervención", "A", "SLIGHT_DECLINE",
                 pt4, pt8, pt12A, dp, dp, dp, dp, "MODERADO", "Narrativa A", List.of("No hacer nada"));
         FamilyScenarioResponse.Scenario scenB = new FamilyScenarioResponse.Scenario(
-                "Misiones actuales", "B", 65, "IMPROVE",
+                "Misiones actuales", "B", "IMPROVE",
                 pt4, pt8, pt12B, dp, dp, dp, dp, "BAJO", "Narrativa B", List.of("Hacer misiones"));
         FamilyScenarioResponse.Scenario scenC = new FamilyScenarioResponse.Scenario(
-                "Intervención intensiva", "C", 40, "STRONG_IMPROVE",
+                "Intervención intensiva", "C", "STRONG_IMPROVE",
                 pt4, pt8, pt12C, dp, dp, dp, dp, "BAJO", "Narrativa C", List.of("Máximo esfuerzo"));
 
         scenarioResponse = new FamilyScenarioResponse(
                 FAM, 65.0, scenA, scenB, scenC,
                 "El futuro está en sus manos.", "Ventana de oportunidad: 8 semanas.",
+                2, List.of("Supuesto de prueba"),
                 LocalDateTime.now()
         );
 

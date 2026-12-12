@@ -82,7 +82,6 @@ export interface DimensionProjection {
 export interface Scenario {
   label: string;
   code: 'A' | 'B' | 'C';
-  probabilityPercent: number;
   direction: string;
   week4: ProjectionPoint;
   week8: ProjectionPoint;
@@ -104,6 +103,10 @@ export interface ScenarioResponse {
   scenarioC: Scenario;
   pivotMessage: string;
   opportunityWindow: string;
+  /** Evaluaciones finalizadas usadas para la tendencia (0 = sin tendencia real). */
+  evaluationsUsed: number;
+  /** Supuestos del modelo: la proyección es ilustrativa, no una predicción. */
+  assumptions: string[];
   generatedAt: string;
 }
 

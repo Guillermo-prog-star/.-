@@ -139,44 +139,68 @@ class FamilyScenarioProjectionServiceTest {
         }
     }
 
-    // ─── Probabilidades ───────────────────────────────────────────────────────
+    // ─── Supuestos declarados (sin probabilidades inventadas) ────────────────
 
     @Nested
-    @DisplayName("Probabilidades de escenarios")
-    class Probabilidades {
+    @DisplayName("Supuestos declarados")
+    class Supuestos {
 
         @Test
-        @DisplayName("escenario B tiene probabilidad 65 siempre")
-        void scenarioB_probabilidad65() {
+        @DisplayName("sin evaluaciones ni LTS → declara que parte de un ICF de referencia")
+        void sinDatos_declaraIcfDeReferencia() {
+            when(evaluationRepository.findByFamilyIdOrderByFinalizedAtAsc(FAM)).thenReturn(List.of());
+            stubNoLts();
+            stubNoPlans();
+
+            FamilyScenarioResponse r = service.project(FAM);
+
+            assertThat(r.evaluationsUsed()).isZero();
+            assertThat(r.assumptions()).anyMatch(s -> s.contains("referencia de 60"));
+        }
+
+        @Test
+        @DisplayName("una sola evaluación → declara que no hay tendencia medible")
+        void unaEvaluacion_sinTendencia() {
             when(evaluationRepository.findByFamilyIdOrderByFinalizedAtAsc(FAM))
                     .thenReturn(List.of(evalFin(60)));
             stubNoLts();
             stubNoPlans();
 
-            assertThat(service.project(FAM).scenarioB().probabilityPercent()).isEqualTo(65);
+            FamilyScenarioResponse r = service.project(FAM);
+
+            assertThat(r.evaluationsUsed()).isEqualTo(1);
+            assertThat(r.assumptions()).anyMatch(s -> s.contains("no hay tendencia medible"));
         }
 
         @Test
-        @DisplayName("escenario C tiene probabilidad 40 siempre")
-        void scenarioC_probabilidad40() {
-            when(evaluationRepository.findByFamilyIdOrderByFinalizedAtAsc(FAM))
-                    .thenReturn(List.of(evalFin(60)));
-            stubNoLts();
-            stubNoPlans();
-
-            assertThat(service.project(FAM).scenarioC().probabilityPercent()).isEqualTo(40);
-        }
-
-        @Test
-        @DisplayName("pendiente fuertemente negativa → probabilidad A = 70")
-        void pendienteMuyNegativa_probA70() {
-            // pendiente -10 por período = slope < -5 → prob A = 70
+        @DisplayName("siempre declara que los coeficientes son supuestos y que no hay probabilidades")
+        void siempreDeclaraCoeficientesYSinProbabilidades() {
             when(evaluationRepository.findByFamilyIdOrderByFinalizedAtAsc(FAM))
                     .thenReturn(List.of(evalFin(75), evalFin(60)));
             stubNoLts();
             stubNoPlans();
 
-            assertThat(service.project(FAM).scenarioA().probabilityPercent()).isEqualTo(70);
+            FamilyScenarioResponse r = service.project(FAM);
+
+            assertThat(r.evaluationsUsed()).isEqualTo(2);
+            assertThat(r.assumptions())
+                    .anyMatch(s -> s.contains("no se han medido en familias reales"))
+                    .anyMatch(s -> s.contains("No se muestran probabilidades"));
+        }
+
+        @Test
+        @DisplayName("ninguna narrativa afirma que un escenario es 'el más probable'")
+        void narrativasSinAfirmacionesDeProbabilidad() {
+            when(evaluationRepository.findByFamilyIdOrderByFinalizedAtAsc(FAM))
+                    .thenReturn(List.of(evalFin(60)));
+            stubNoLts();
+            stubNoPlans();
+
+            FamilyScenarioResponse r = service.project(FAM);
+
+            assertThat(List.of(r.scenarioA().narrative(), r.scenarioB().narrative(), r.scenarioC().narrative()))
+                    .noneMatch(n -> n.contains("más probable"))
+                    .noneMatch(n -> n.contains("más profundo y duradero"));
         }
     }
 

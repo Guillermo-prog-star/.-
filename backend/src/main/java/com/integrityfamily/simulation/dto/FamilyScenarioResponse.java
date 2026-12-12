@@ -8,6 +8,8 @@ import java.util.List;
  *
  * Muestra futuros plausibles para que la familia comprenda que
  * el resultado depende de sus decisiones, no está predeterminado.
+ * Es una extrapolación con coeficientes supuestos: no lleva probabilidades
+ * y declara sus supuestos en {@link #assumptions()}.
  */
 public record FamilyScenarioResponse(
 
@@ -28,8 +30,14 @@ public record FamilyScenarioResponse(
     /** Mensaje clave que resume la bifurcación de futuros posibles. */
     String pivotMessage,
 
-    /** Ventana de oportunidad: tiempo estimado para cambiar la trayectoria. */
+    /** Sugerencia de cuándo revisar la trayectoria (no un plazo clínico). */
     String opportunityWindow,
+
+    /** Evaluaciones finalizadas usadas para la tendencia (0 = no hay tendencia real). */
+    int evaluationsUsed,
+
+    /** Supuestos del modelo, en lenguaje para la familia. Siempre se muestran. */
+    List<String> assumptions,
 
     LocalDateTime generatedAt
 
@@ -38,7 +46,6 @@ public record FamilyScenarioResponse(
     public record Scenario(
         String label,               // "Sin intervención" | "Misiones actuales" | "Intervención intensiva"
         String code,                // A | B | C
-        int probabilityPercent,     // 0-100
         String direction,           // DECLINE | STABLE | IMPROVE | STRONG_IMPROVE
 
         /** Proyección ICF a 4, 8 y 12 semanas. */
@@ -65,8 +72,8 @@ public record FamilyScenarioResponse(
     public record ProjectionPoint(
         int weekNumber,
         double icfProjected,
-        double icfMin,              // límite inferior del rango de incertidumbre
-        double icfMax,              // límite superior
+        double icfMin,              // margen fijo del modelo, no intervalo de confianza
+        double icfMax,
         String riskLevel
     ) {}
 

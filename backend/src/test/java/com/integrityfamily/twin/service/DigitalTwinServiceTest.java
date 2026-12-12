@@ -129,6 +129,28 @@ class DigitalTwinServiceTest {
             assertThat(dto.get().familyName()).isEqualTo("Familia Test");
             assertThat(dto.get().resilienceIndex()).isEqualTo(75.0);
         }
+
+        @Test
+        @DisplayName("perfil guardado con JSON antiguo (confidence/lagDays) → se lee sin perder patrones")
+        void legacyJson_conCamposEliminados_seLee() {
+            FamilyTwinProfile twin = FamilyTwinProfile.builder()
+                    .familyId(1L).resilienceIndex(60.0)
+                    .detectedPatterns("[{\"pattern\":\"WEEKEND_BONDING\",\"frequency\":6,"
+                            + "\"confidence\":75,\"description\":\"d\"}]")
+                    .correlations("[{\"trigger\":\"A\",\"effect\":\"B\",\"lagDays\":7,\"confidence\":72}]")
+                    .build();
+            when(twinRepository.findByFamilyId(1L)).thenReturn(Optional.of(twin));
+            when(familyRepository.findById(1L)).thenReturn(Optional.of(TEST_FAMILY));
+            when(predictionRepository.findByFamilyIdAndStatusOrderByConfidenceDesc(1L, "ACTIVE"))
+                    .thenReturn(List.of());
+
+            DigitalTwinDto dto = service.getTwin(1L).orElseThrow();
+
+            assertThat(dto.detectedPatterns()).singleElement()
+                    .extracting(DigitalTwinDto.DetectedPattern::pattern).isEqualTo("WEEKEND_BONDING");
+            assertThat(dto.correlations()).singleElement()
+                    .extracting(DigitalTwinDto.Correlation::effect).isEqualTo("B");
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────

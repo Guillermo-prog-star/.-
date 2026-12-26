@@ -31,7 +31,7 @@ cualquier rama a `main` no cambia nada en prod.
 
 ## Fase A — Medir el estado real (solo lectura, sin riesgo)
 
-- [ ] **A.1 — Migración aplicada en prod.** Railway → servicio **MySQL** → *Connect* (o
+- [x] **A.1 — Migración aplicada en prod.** ✅ 2026-12-12: última = **V67** (`installed_on` 2026-06-21, `success = 1`); no hay intentos fallidos posteriores. Salto real: **V68→V116, 48 migraciones** (V68 y V69 están pensadas justo para la deriva de `ddl-auto`). Ver "Bloqueos descubiertos" abajo. Railway → servicio **MySQL** → *Connect* (o
   `railway connect MySQL`). En el shell:
   ```sql
   SELECT version, description, success, installed_on
@@ -76,6 +76,15 @@ cualquier rama a `main` no cambia nada en prod.
 >   bloque `on-profile: prod` de `application.yml` (`validate`). Hoy en prod manda `update`.
 
 ---
+
+> **Bloqueos descubiertos al hacer A.1 (2026-12-12) — resolver antes de la Fase B:**
+> 1. **Dominio suspendido.** `integrityfamily.online` y `api.` resuelven a `198.54.117.242` (parking de
+>    Namecheap). RDAP: nameservers `verify-contact-details.namecheap.com` /
+>    `failed-whois-verification.namecheap.com` → no se completó la verificación de contacto WHOIS
+>    (ICANN). Último cambio 2026-07-03, vence 2027-06-18: **no está vencido, está suspendido.** Frontend
+>    y API caídos por esto desde ~julio. Lo resuelve el titular en Namecheap verificando el email de contacto.
+> 2. **`if-backend` fuera de línea en Railway** (la URL interna `if-backend-production.up.railway.app`
+>    responde 404 "Application not found"). MySQL sí está en línea. Revisar Deployments → logs.
 
 ## Fase B — Red de seguridad: dump de producción
 

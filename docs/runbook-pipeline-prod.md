@@ -83,6 +83,17 @@ cualquier rama a `main` no cambia nada en prod.
 >    `failed-whois-verification.namecheap.com` → no se completó la verificación de contacto WHOIS
 >    (ICANN). Último cambio 2026-07-03, vence 2027-06-18: **no está vencido, está suspendido.** Frontend
 >    y API caídos por esto desde ~julio. Lo resuelve el titular en Namecheap verificando el email de contacto.
+>
+>    **Actualización 2026-12-26 — suspensión levantada, pero el dominio no resuelve.** RDAP: nameservers
+>    `george.ns.cloudflare.com` / `stella.ns.cloudflare.com` (último cambio 2026-12-12 18:08 UTC), estado
+>    solo `client transfer prohibited`. Sin embargo 1.1.1.1 y 8.8.8.8 devuelven SERVFAIL, y consultado
+>    directo, `george.ns.cloudflare.com` responde **REFUSED**: la zona `integrityfamily.online` no existe
+>    o no está activa en Cloudflare. Pendiente:
+>    - [ ] Cloudflare → *Add a site* (plan Free) o, si figura *Pending*, *Check nameservers*. Si Cloudflare
+>          asigna otro par de nameservers, actualizarlos en Namecheap (Nameservers → Custom DNS).
+>    - [ ] Registros: `api` → CNAME al dominio personalizado del servicio en Railway; raíz y `www` → Vercel
+>          (los valores los da cada plataforma al agregar el dominio).
+>    - [ ] Verificar: `nslookup api.integrityfamily.online 1.1.1.1` devuelve respuesta, no SERVFAIL.
 > 2. **`if-backend` fuera de línea en Railway** (la URL interna `if-backend-production.up.railway.app`
 >    responde 404 "Application not found"). MySQL sí está en línea. Revisar Deployments → logs.
 

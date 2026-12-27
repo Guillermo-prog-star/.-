@@ -47,6 +47,13 @@ app:
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:https://integrityfamily.online,https://www.integrityfamily.online,https://if-full-frontend.vercel.app,https://if-full1.vercel.app,https://if-full1-git-main-guillermo-prog-stars-projects.vercel.app,http://localhost:4200,http://127.0.0.1:4200,http://localhost:4300,http://127.0.0.1:4300}
 
+# /actuator/health es público (Railway lo usa como healthcheck): en prod solo UP/DOWN,
+# sin detalles de BD, disco ni rutas del contenedor.
+management:
+  endpoint:
+    health:
+      show-details: never
+
 # Disable Swagger UI and API docs in production
 springdoc:
   api-docs:

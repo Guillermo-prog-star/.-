@@ -9,9 +9,16 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.LocalDateTime;
 import java.util.stream.Collectors;
@@ -143,10 +150,55 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error);
     }
 
+    // ── Errores del cliente que Spring lanza antes de llegar al controller ──────────
+    // Sin estos handlers caían en handleGenericException → 500 con el mensaje interno
+    // (p. ej. el texto del parser de Jackson ante un JSON mal formado).
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleMessageNotReadable(HttpMessageNotReadableException ex, HttpServletRequest request) {
+        log.warn("[REQUEST] Cuerpo ilegible en {}: {}", request.getRequestURI(), ex.getMessage());
+        return build(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST",
+                "El cuerpo de la solicitud no es válido o está mal formado.", request);
+    }
+
+    @ExceptionHandler({MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<ErrorResponse> handleBadParameter(Exception ex, HttpServletRequest request) {
+        log.warn("[REQUEST] Parámetro inválido en {}: {}", request.getRequestURI(), ex.getMessage());
+        return build(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
+                "Falta un parámetro requerido o tiene un formato inválido.", request);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex, HttpServletRequest request) {
+        return build(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED",
+                "Método HTTP no permitido para este recurso.", request);
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException ex, HttpServletRequest request) {
+        return build(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE",
+                "Tipo de contenido no soportado.", request);
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException ex, HttpServletRequest request) {
+        return build(HttpStatus.NOT_FOUND, "NOT_FOUND", "Recurso no encontrado.", request);
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ErrorResponse> handleResponseStatus(ResponseStatusException ex, HttpServletRequest request) {
+        HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
+        if (status == null) status = HttpStatus.INTERNAL_SERVER_ERROR;
+        String message = status.is5xxServerError() || ex.getReason() == null
+                ? status.getReasonPhrase()
+                : ex.getReason();
+        return build(status, status.name(), message, request);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGenericException(Exception ex, HttpServletRequest request) {
         String path = request.getRequestURI();
-        
+
         // 🔥 CRÍTICO: excluir Actuator completamente
         if (path.startsWith("/actuator")) {
             log.error("Actuator Error at {}: {}", path, ex.getMessage());
@@ -154,15 +206,21 @@ public class GlobalExceptionHandler {
         }
 
         log.error("Unhandled Exception at {}: {} - {}", path, ex.getClass().getName(), ex.getMessage(), ex);
-        
+
+        // El detalle queda en el log; al cliente nunca se le devuelve ex.getMessage()
+        // (puede contener SQL, nombres de clases, rutas o datos internos — hallazgo 5).
+        return build(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_SERVER_ERROR",
+                "Error interno en el sistema.", request);
+    }
+
+    private ResponseEntity<ErrorResponse> build(HttpStatus status, String code, String message, HttpServletRequest request) {
         ErrorResponse error = new ErrorResponse();
         error.setSuccess(false);
-        error.setCode("INTERNAL_SERVER_ERROR");
-        error.setMessage("Error interno en el sistema: " + ex.getMessage());
-        error.setPath(path);
+        error.setCode(code);
+        error.setMessage(message);
+        error.setPath(request.getRequestURI());
         error.setTimestamp(LocalDateTime.now().toString());
-
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+        return ResponseEntity.status(status).body(error);
     }
 }
 

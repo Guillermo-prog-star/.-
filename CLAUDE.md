@@ -15,7 +15,7 @@ Proyecto de transformación familiar con IA adaptativa. Backend Spring Boot + Fr
 | Mensajería | RabbitMQ 3 (CloudAMQP en prod) |
 | IA | Claude API (Anthropic) vía `ClaudeAiService` |
 | Auth | JWT (jjwt 0.12.6) + Spring Security |
-| Despliegue | Backend → Railway · Frontend → Vercel |
+| Despliegue | Backend → Railway (desde GitHub, rama `principal`, autodeploy) · Frontend → Vercel |
 | Local | Docker Compose (`docker-compose.yml`) |
 | CI | GitHub Actions: `quality.yml` (tests + JaCoCo + SonarCloud) |
 
@@ -42,7 +42,7 @@ if-full/
 ├── sonar-project.properties  # SonarCloud: org=guillermo-prog-star
 └── .github/workflows/
     ├── quality.yml           # CI: tests + JaCoCo + SonarCloud (en PRs)
-    └── deploy-backend.yml    # Deploy a Railway (en push a main)
+    └── deploy-backend.yml    # Gate de tests + `railway up` en push a main (no es el camino real a prod)
 ```
 
 ---
@@ -247,7 +247,8 @@ docker compose up -d db rabbitmq
 | Evento | Workflow | Qué hace |
 |---|---|---|
 | Push/PR → `main` o `principal` con cambios en `backend/` | `quality.yml` | Tests + JaCoCo (umbral **65% líneas**, `jacoco:check` con `haltOnFailure`; ver `<jacoco.line.coverage.min>` en `pom.xml`) + SonarCloud |
-| Push → `main` con cambios en `backend/` | `deploy-backend.yml` | Deploy a Railway |
+| **Push → `principal`** | **Railway (integración GitHub)** | **Despliegue real a producción del backend.** Railway construye desde `/backend` (`backend/railway.toml` + `backend/Dockerfile`, perfil `prod`). No espera a `quality.yml`: un push con tests rotos igual se despliega |
+| Push → `main` con cambios en `backend/` | `deploy-backend.yml` | Tests + `railway up` — redundante desde el cutover (runbook E.5) |
 | Push → `main` con cambios en `if-frontend/` | `deploy-frontend.yml` | Deploy a Vercel |
 
 **Secret requerido para SonarCloud:** `SONAR_TOKEN` en GitHub → Settings → Secrets.
@@ -303,7 +304,7 @@ Dashboard: https://sonarcloud.io/project/overview?id=Guillermo-prog-star_if-full
 ## Git
 
 **Rama activa:** `principal` (sincronizada con `origin/principal`)
-**Rama de producción:** `main`
+**Rama de producción:** `principal` — desde 2026-12-27 Railway despliega automáticamente cada push a `principal`. Pushear a `principal` = desplegar a producción. `main` ya no es la rama de producción (ver `docs/runbook-pipeline-prod.md`).
 **Autor:** William Lopez / Guillermo-prog-star
 
 ---

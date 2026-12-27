@@ -2,6 +2,24 @@
 
 **Creado:** 2026-09-08 · **Contexto:** hallazgo 11 de [`auditoria-2026-09.md`](auditoria-2026-09.md)
 
+> **Estado 2026-12-27 — cutover hecho.** Railway `if-backend` (proyecto *firme y constante*, entorno
+> *producción*) ya **construye desde GitHub**: repo `Guillermo-prog-star/.-`, **rama `principal`**,
+> directorio raíz `/backend` (usa `backend/railway.toml` + `backend/Dockerfile`), despliegue automático
+> en cada push. Despliegue activo verificado: `04c82c1`, "Implementación exitosa". Dominio
+> `api.integrityfamily.online` asignado; `/actuator/health` → `UP` (DB `UP`); web
+> `integrityfamily.online` → `www.` → 200.
+>
+> - **Push a `principal` = despliegue a producción.** Railway no espera al CI (`quality.yml`): si los
+>   tests fallan, igual despliega. Pendiente: activar en Railway la espera de los checks de GitHub.
+> - `main` **ya no es la rama de producción**; el plan original de D.3 (rama `main`) quedó superado.
+> - No verificado desde el repo: versión Flyway efectiva en prod tras el salto V67→V117 (`de9fd40`
+>   trae el script pre-deploy), ni si se hicieron las Fases B y C. Confirmar con
+>   `SELECT MAX(version) FROM flyway_schema_history WHERE success = 1;`.
+> - Tras desplegar `0e14f8c`: cambiar a mano la contraseña del admin (el arranque anterior la
+>   restablecía a un valor público en el repo; el arreglo ya no la toca, pero tampoco la cambia).
+> - Rollback hoy: Deployments → historial → despliegue anterior → *Redeploy* (la imagen `v1.1.9` de
+>   Docker Hub ya no es el punto de vuelta).
+
 ## Problema que resuelve
 
 Producción (`api.integrityfamily.online`) **no se despliega desde este repo**. El servicio de
@@ -89,13 +107,15 @@ cualquier rama a `main` no cambia nada en prod.
 >    solo `client transfer prohibited`. Sin embargo 1.1.1.1 y 8.8.8.8 devuelven SERVFAIL, y consultado
 >    directo, `george.ns.cloudflare.com` responde **REFUSED**: la zona `integrityfamily.online` no existe
 >    o no está activa en Cloudflare. Pendiente:
->    - [ ] Cloudflare → *Add a site* (plan Free) o, si figura *Pending*, *Check nameservers*. Si Cloudflare
+>    - [x] Cloudflare → *Add a site* (plan Free) o, si figura *Pending*, *Check nameservers*. Si Cloudflare
 >          asigna otro par de nameservers, actualizarlos en Namecheap (Nameservers → Custom DNS).
->    - [ ] Registros: `api` → CNAME al dominio personalizado del servicio en Railway; raíz y `www` → Vercel
+>    - [x] Registros: `api` → CNAME al dominio personalizado del servicio en Railway; raíz y `www` → Vercel
 >          (los valores los da cada plataforma al agregar el dominio).
->    - [ ] Verificar: `nslookup api.integrityfamily.online 1.1.1.1` devuelve respuesta, no SERVFAIL.
+>    - [x] Verificar: `nslookup api.integrityfamily.online 1.1.1.1` devuelve respuesta, no SERVFAIL.
+>          ✅ 2026-12-27: resuelve a IPs de Cloudflare; API y web responden.
 > 2. **`if-backend` fuera de línea en Railway** (la URL interna `if-backend-production.up.railway.app`
 >    responde 404 "Application not found"). MySQL sí está en línea. Revisar Deployments → logs.
+>    ✅ 2026-12-27: resuelto con el cutover (ver "Estado" al inicio); `if-backend` en línea.
 
 ## Fase B — Red de seguridad: dump de producción
 
@@ -155,7 +175,7 @@ Railway**. Dump directo:
 
 ## Fase D — Cutover en Railway
 
-- [ ] **D.1 — Resolver el conflicto de perfil (antes de conectar).** `backend/railway.toml` fuerza
+- [x] **D.1 — Resolver el conflicto de perfil** (✅ `13cddd4`: `backend/railway.toml` ya no fija perfil; gana `prod` del Dockerfile) (antes de conectar).** `backend/railway.toml` fuerza
   `-Dspring.profiles.active=railway` en su `startCommand`; `backend/Dockerfile` fija
   `ENV SPRING_PROFILES_ACTIVE=prod`. Difieren (`railway` → `ddl-auto: update`, sin ocultar
   errores, Swagger on; `prod` → `ddl-auto: update` vía `application-prod.yml` pero errores
@@ -165,9 +185,9 @@ Railway**. Dump directo:
   - Commit + push a la rama consolidada.
 - [ ] **D.2** — Railway → `if-backend` → **Settings → Source** → **Disconnect** la imagen
   `william195/if-backend:v1.1.9`.
-- [ ] **D.3** — **Connect Repo** → autorizar GitHub → repo `Guillermo-prog-star/.-` → rama
-  **`main`**.
-- [ ] **D.4** — **Root Directory** = raíz del repo (Railway leerá `railway.json` →
+- [x] **D.3** — **Connect Repo** → autorizar GitHub → repo `Guillermo-prog-star/.-` → rama
+  ~~`main`~~ **`principal`** (estado real 2026-12-27).
+- [x] **D.4** — (Real: Root Directory = `/backend`, lee `backend/railway.toml`.) Plan original: **Root Directory** = raíz del repo (Railway leerá `railway.json` →
   `builder: DOCKERFILE`, `dockerfilePath: backend/Dockerfile`). Confirmar en Settings que el
   builder es DOCKERFILE y el path es `backend/Dockerfile`.
 - [ ] **D.5** — Verificar variables (Settings → Variables): `JWT_SECRET` ✓ (ya está),
@@ -189,14 +209,14 @@ Railway**. Dump directo:
 
 ## Fase E — Limpieza (con el deploy nuevo estable ≥ 2-3 días)
 
-- [ ] **E.1** — `if-frontend/src/environments/environment.prod.ts` → `https://api.integrityfamily.online`
+- [x] **E.1** (✅ `04c82c1`) — `if-frontend/src/environments/environment.prod.ts` → `https://api.integrityfamily.online`
   (hoy apunta a `if-backend-v1-0-0.onrender.com`, Render abandonado). Commit + deploy frontend.
 - [ ] **E.2** — Decomisionar el servicio de **Render** (`if-backend-v1-0-0.onrender.com`).
 - [ ] **E.3** — Borrar el perfil `render` de `backend/src/main/resources/application.yml`
   (y el `railway` si D.1 lo dejó huérfano).
 - [ ] **E.4** — Docker Hub → `william195/if-backend` → borrar el repositorio (opcional; ya no
   se usa). Si se conserva, documentar que **no** es la fuente de prod.
-- [ ] **E.5** — `deploy-backend.yml`: con Railway auto-construyendo en push a `main`, el
+- [ ] **E.5** — `deploy-backend.yml` (dispara en push a `main`, no a `principal`): con Railway auto-construyendo desde `principal`, el
   `railway up` del workflow es redundante. Opciones:
   - Borrarlo (Railway despliega solo; `quality.yml` sigue siendo el gate en PRs).
   - Dejarlo solo como gate de tests (quitar el job `deploy`).

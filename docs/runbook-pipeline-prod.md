@@ -3,17 +3,28 @@
 **Creado:** 2026-09-08 · **Contexto:** hallazgo 11 de [`auditoria-2026-09.md`](auditoria-2026-09.md)
 
 > **Estado 2026-12-27 — cutover hecho.** Railway `if-backend` (proyecto *firme y constante*, entorno
-> *producción*) ya **construye desde GitHub**: repo `Guillermo-prog-star/.-`, **rama `principal`**,
+> *producción*) ya **construye desde GitHub**: repo `Guillermo-prog-star/.-`, **rama `feature/v1.2-micro-simulations`** (ver corrección abajo),
 > directorio raíz `/backend` (usa `backend/railway.toml` + `backend/Dockerfile`), despliegue automático
 > en cada push. Despliegue activo verificado: `04c82c1`, "Implementación exitosa". Dominio
 > `api.integrityfamily.online` asignado; `/actuator/health` → `UP` (DB `UP`); web
 > `integrityfamily.online` → `www.` → 200.
 >
-> - **Push a `principal` = despliegue a producción.** Railway no esperaba al CI (`quality.yml`): si los
+> - **Corrección 2026-12-27 (tarde): la rama real es `feature/v1.2-micro-simulations`, no `principal`.**
+>   El `principal` que mostraba Configuración → Fuente era un cambio **sin aplicar**: Railway deja la
+>   configuración en borrador ("1 cambio", etiqueta "Editado", botón **Desplegar**) hasta confirmarla. La
+>   rama aplicada era la feature (entonces en `04c82c1`), por eso ni los pushes a `principal` ni "Deploy
+>   Latest Commit" movían prod. Resuelto avanzando la feature a `1026c85` → Railway desplegó vía GitHub en
+>   ~2 min. Verificado en prod: JSON mal formado → 400 `MALFORMED_REQUEST`, `/actuator/health` → solo
+>   `{"status":"UP"}`, `/swagger-ui` → 404.
+> - **Flujo para desplegar:** (1) push a `principal` (corre `quality.yml`, que solo dispara en
+>   `main`/`principal`); (2) con los checks en verde, `git push origin principal:feature/v1.2-micro-simulations`
+>   (fast-forward). Railway despliega ese commit y "Wait for CI" encuentra los checks ya hechos. Subir
+>   directo a la feature deja el commit **sin checks**.
+> - **Push a `feature/v1.2-micro-simulations` = despliegue a producción.** Railway no esperaba al CI (`quality.yml`): si los
 >   tests fallan, igual despliega. ✅ 2026-12-27: activado **"Wait for CI"** en Railway (`if-backend` →
 >   Configuración → Fuente); el permiso de checks de la app de Railway en GitHub ya estaba aceptado.
->   Desde ahora un push que toca `backend/` despliega solo si `quality.yml` pasa. Pendiente: confirmarlo
->   en el primer push real a `backend/` (Despliegues debe mostrar la espera).
+>   Desde ahora un push que toca `backend/` despliega solo si `quality.yml` pasa. Pendiente: ver la espera en
+>   un push cuyo CI aún no haya terminado (con `1026c85` los checks ya estaban en verde).
 > - `main` **ya no es la rama de producción**; el plan original de D.3 (rama `main`) quedó superado.
 > - ✅ **Flyway en prod = V117** (verificado 2026-12-27 en Railway → MySQL → Base de datos: V113–V117
 >   `success = 1`, instaladas 2026-12-27 04:0x). Consulta correcta:
@@ -194,7 +205,7 @@ Railway**. Dump directo:
 - [ ] **D.2** — Railway → `if-backend` → **Settings → Source** → **Disconnect** la imagen
   `william195/if-backend:v1.1.9`.
 - [x] **D.3** — **Connect Repo** → autorizar GitHub → repo `Guillermo-prog-star/.-` → rama
-  ~~`main`~~ **`principal`** (estado real 2026-12-27).
+  ~~`main`~~ ~~`principal`~~ **`feature/v1.2-micro-simulations`** (estado real aplicado, 2026-12-27).
 - [x] **D.4** — (Real: Root Directory = `/backend`, lee `backend/railway.toml`.) Plan original: **Root Directory** = raíz del repo (Railway leerá `railway.json` →
   `builder: DOCKERFILE`, `dockerfilePath: backend/Dockerfile`). Confirmar en Settings que el
   builder es DOCKERFILE y el path es `backend/Dockerfile`.
@@ -224,7 +235,7 @@ Railway**. Dump directo:
   (y el `railway` si D.1 lo dejó huérfano).
 - [ ] **E.4** — Docker Hub → `william195/if-backend` → borrar el repositorio (opcional; ya no
   se usa). Si se conserva, documentar que **no** es la fuente de prod.
-- [ ] **E.5** — `deploy-backend.yml` (dispara en push a `main`, no a `principal`): con Railway auto-construyendo desde `principal`, el
+- [ ] **E.5** — `deploy-backend.yml` (dispara en push a `main`): con Railway auto-construyendo desde `feature/v1.2-micro-simulations`, el
   `railway up` del workflow es redundante. Opciones:
   - Borrarlo (Railway despliega solo; `quality.yml` sigue siendo el gate en PRs).
   - Dejarlo solo como gate de tests (quitar el job `deploy`).

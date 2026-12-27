@@ -15,7 +15,7 @@ Proyecto de transformación familiar con IA adaptativa. Backend Spring Boot + Fr
 | Mensajería | RabbitMQ 3 (CloudAMQP en prod) |
 | IA | Claude API (Anthropic) vía `ClaudeAiService` |
 | Auth | JWT (jjwt 0.12.6) + Spring Security |
-| Despliegue | Backend → Railway (desde GitHub, rama `principal`, autodeploy) · Frontend → Vercel |
+| Despliegue | Backend → Railway (desde GitHub, rama `feature/v1.2-micro-simulations`, autodeploy) · Frontend → Vercel |
 | Local | Docker Compose (`docker-compose.yml`) |
 | CI | GitHub Actions: `quality.yml` (tests + JaCoCo + SonarCloud) |
 
@@ -247,7 +247,7 @@ docker compose up -d db rabbitmq
 | Evento | Workflow | Qué hace |
 |---|---|---|
 | Push/PR → `main` o `principal` con cambios en `backend/` | `quality.yml` | Tests + JaCoCo (umbral **65% líneas**, `jacoco:check` con `haltOnFailure`; ver `<jacoco.line.coverage.min>` en `pom.xml`) + SonarCloud |
-| **Push → `principal`** | **Railway (integración GitHub)** | **Despliegue real a producción del backend.** Railway construye desde `/backend` (`backend/railway.toml` + `backend/Dockerfile`, perfil `prod`). Con **"Wait for CI" activado (2026-12-27)**: Railway espera a que pasen los checks de GitHub Actions antes de construir; si `quality.yml` falla, no despliega. Solo cubre pushes que tocan `backend/` (los demás no disparan CI) |
+| **Push → `feature/v1.2-micro-simulations`** | **Railway (integración GitHub)** | **Despliegue real a producción del backend.** Railway construye desde `/backend` (`backend/railway.toml` + `backend/Dockerfile`, perfil `prod`). Con **"Wait for CI" activado (2026-12-27)**: Railway espera a que pasen los checks de GitHub Actions antes de construir; si `quality.yml` falla, no despliega. Solo cubre pushes que tocan `backend/` (los demás no disparan CI). Flujo para desplegar: (1) push a `principal` → corre `quality.yml` y deja los checks sobre el commit; (2) cuando pasen, `git push origin principal:feature/v1.2-micro-simulations` (fast-forward) → Railway despliega ese mismo commit. `quality.yml` **no** corre en push a `feature/*`: si se sube directo a la feature, el commit llega sin checks y "Wait for CI" no tiene nada que esperar |
 | Push → `main` con cambios en `backend/` | `deploy-backend.yml` | Tests + `railway up` — redundante desde el cutover (runbook E.5) |
 | Push → `main` con cambios en `if-frontend/` | `deploy-frontend.yml` | Deploy a Vercel |
 
@@ -306,7 +306,7 @@ Dashboard: https://sonarcloud.io/project/overview?id=Guillermo-prog-star_if-full
 ## Git
 
 **Rama activa:** `principal` (sincronizada con `origin/principal`)
-**Rama de producción:** `principal` — desde 2026-12-27 Railway despliega automáticamente cada push a `principal`. Pushear a `principal` = desplegar a producción. `main` ya no es la rama de producción (ver `docs/runbook-pipeline-prod.md`).
+**Rama de producción:** `feature/v1.2-micro-simulations` — Railway despliega automáticamente cada push a esa rama (verificado 2026-12-27 con `1026c85`). Pushear ahí = desplegar a producción. `principal` es la rama de trabajo y la que corre el CI; `main` no despliega el backend. Mantener `feature/v1.2-micro-simulations` como fast-forward de `principal` (ver flujo en CI/CD y `docs/runbook-pipeline-prod.md`). Ojo en Railway: los cambios de configuración quedan en borrador ("1 cambio" / "Editado") hasta pulsar **Desplegar**; lo que muestra el formulario no es necesariamente lo aplicado.
 **Autor:** William Lopez / Guillermo-prog-star
 
 ---

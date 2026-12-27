@@ -18,11 +18,17 @@ public class VoiceController {
 
     private final ObjectProvider<SonicService> sonicServiceProvider;
     private final FamilyRepository familyRepository;
+    private final com.integrityfamily.common.security.SecurityValidator securityValidator;
+    private final com.integrityfamily.privacy.service.AiConsentService aiConsentService;
 
     public VoiceController(ObjectProvider<SonicService> sonicServiceProvider,
-                           FamilyRepository familyRepository) {
+                           FamilyRepository familyRepository,
+                           com.integrityfamily.common.security.SecurityValidator securityValidator,
+                           com.integrityfamily.privacy.service.AiConsentService aiConsentService) {
         this.sonicServiceProvider = sonicServiceProvider;
         this.familyRepository = familyRepository;
+        this.securityValidator = securityValidator;
+        this.aiConsentService = aiConsentService;
     }
 
     @PostMapping(path = "/{familyId}", consumes = "multipart/form-data")
@@ -38,7 +44,12 @@ public class VoiceController {
             @RequestParam(value = "sprintNumber", required = false) Integer sprintNumber,
             @RequestParam(value = "activeMissionId", required = false) String activeMissionId,
             @RequestParam(value = "progressPercent", required = false) Integer progressPercent,
-            @RequestParam(value = "onboardingCompleted", required = false) Boolean onboardingCompleted) throws IOException {
+            @RequestParam(value = "onboardingCompleted", required = false) Boolean onboardingCompleted,
+            java.security.Principal principal) throws IOException {
+
+        // La voz también se envía a la IA: misma regla que el chat de texto (IF-P01 I03).
+        securityValidator.validateFamilyOwnership(familyId, principal);
+        aiConsentService.requireAiConsent(familyId, principal);
 
         SonicService sonicService = sonicServiceProvider.getIfAvailable();
         if (sonicService == null) {

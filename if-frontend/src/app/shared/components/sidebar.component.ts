@@ -345,6 +345,9 @@ import { filter } from 'rxjs/operators';
           <a routerLink="/profile"   class="nav-item" routerLinkActive="active">
             <span class="nav-icon">👤</span><span class="nav-text">Mi Perfil</span>
           </a>
+          <a routerLink="/privacy"   class="nav-item" routerLinkActive="active">
+            <span class="nav-icon">🔒</span><span class="nav-text">Mi Privacidad</span>
+          </a>
         </div>
 
 

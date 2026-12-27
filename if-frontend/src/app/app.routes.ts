@@ -144,6 +144,7 @@ export const routes: Routes = [
       { path: 'my-space', title: 'Mi Espacio', loadComponent: () => import('./features/my-space/my-space.component').then(m => m.MySpaceComponent) },
       { path: 'vitality', title: 'Bienestar Biológico', loadComponent: () => import('./features/vitality/vitality-page.component').then(m => m.VitalityPageComponent) },
       { path: 'cognitive', title: 'Sistema Cognitivo', loadComponent: () => import('./features/cognitive/cognitive-page.component').then(m => m.CognitivePageComponent) },
+      { path: 'privacy', title: 'Mi Privacidad', loadComponent: () => import('./features/privacy/privacy-page.component').then(m => m.PrivacyPageComponent) },
       { path: 'profile', title: 'Mi Perfil', loadComponent: () => import('./features/profile/profile-page.component').then(m => m.ProfilePageComponent) },
 
       // Guardián Familiar

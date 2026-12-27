@@ -7,13 +7,15 @@ import { TransformationFlowService } from '../../core/services/transformation-fl
 import { MarkdownPipe } from '../../shared/pipes/markdown.pipe';
 import { SessionContext } from '../../core/models/models';
 import { ScrollPolicyDirective } from '../../shared/directives/scroll-policy.directive';
+import { RouterLink } from '@angular/router';
+import { isAiConsentRequired } from '../../core/services/privacy.service';
 
 const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
 @Component({
   selector: 'app-chat-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, MarkdownPipe, ScrollPolicyDirective],
+  imports: [CommonModule, FormsModule, MarkdownPipe, ScrollPolicyDirective, RouterLink],
   templateUrl: './chat-page.component.html',
   styleUrls: ['./chat-page.component.css']
 })
@@ -27,6 +29,8 @@ export class ChatPageComponent implements OnInit {
   loading = false;
   recording = false;
   micError = '';
+  /** La persona no ha autorizado la IA (IF-P01 I03): se muestra el aviso con enlace a Mi privacidad. */
+  aiConsentMissing = false;
   sessionContext: SessionContext | null = null;
   private mediaRecorder: any;
   private audioChunks: any[] = [];
@@ -131,9 +135,15 @@ export class ChatPageComponent implements OnInit {
   
           this.loadSessionContext();
         },
-        error: () => {
-          this.messages.push({ content: 'Disculpen, hay una interferencia en la red neuronal. Inténtenlo de nuevo en un momento.', isAi: true, createdAt: new Date() });
+        error: (err: any) => {
           this.loading = false;
+          if (isAiConsentRequired(err)) {
+            this.messages.pop(); // el mensaje no llegó a la IA: se devuelve al cuadro de texto
+            this.inputText = text;
+            this.aiConsentMissing = true;
+            return;
+          }
+          this.messages.push({ content: 'Disculpen, hay una interferencia en la red neuronal. Inténtenlo de nuevo en un momento.', isAi: true, createdAt: new Date() });
   
         }
       });
@@ -293,8 +303,13 @@ export class ChatPageComponent implements OnInit {
           this.playAudio(res.audioBase64);
         }
       },
-      error: () => {
+      error: (err: any) => {
         this.loading = false;
+        if (isAiConsentRequired(err)) {
+          this.messages = this.messages.filter(m => m !== tempUserMsg);
+          this.aiConsentMissing = true;
+          return;
+        }
         if (tempUserMsg.content === '🎤 Procesando audio...') {
           tempUserMsg.content = '🎤 Error en grabación de voz';
         }

@@ -29,6 +29,13 @@
     </div>
   }
 
+  @if (aiConsentMissing) {
+    <div class="mb-4 p-4 rounded-2xl border border-indigo-400/30 bg-indigo-500/10 text-sm text-white/80" role="alert">
+      Para conversar con la IA primero debes autorizarlo. Tu mensaje no se envió.
+      <a routerLink="/privacy" class="underline font-semibold text-indigo-300 ml-1">Ir a Mi privacidad</a>
+    </div>
+  }
+
   <!-- Messages Area -->
   <div class="chat-messages overflow-y-auto mb-4 pr-2 space-y-4 custom-scrollbar" scrollPolicy="auto-bottom">
     @for (msg of messages; track $index) {

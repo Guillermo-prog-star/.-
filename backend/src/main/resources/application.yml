@@ -167,6 +167,10 @@ integrity:
       # (ver FamilyIdentifierBridge). Si falta la variable de entorno, el arranque
       # debe fallar fuerte en vez de degradar en silencio a un secreto inseguro.
       id-secret: ${FAMILY_HOME_ID_SECRET}
+    admin:
+      email: ${ADMIN_EMAIL:william@integrity.family}
+      # Solo se usa si el usuario admin aun no existe en BD. Sin default publico.
+      initial-password: ${ADMIN_INITIAL_PASSWORD:}
 
 
 ---

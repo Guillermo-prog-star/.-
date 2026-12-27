@@ -5,6 +5,7 @@ import com.integrityfamily.domain.*;
 import com.integrityfamily.domain.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -31,6 +32,12 @@ public class MasterDataInitializer implements CommandLineRunner {
     private final PasswordEncoder passwordEncoder;
     private final QuestionBankLoaderService questionBankLoaderService;
 
+    @Value("${integrity.security.admin.email:william@integrity.family}")
+    private String adminEmail = "william@integrity.family";
+
+    @Value("${integrity.security.admin.initial-password:}")
+    private String adminInitialPassword = "";
+
     @Override
     @Transactional
     public void run(String... args) {
@@ -43,7 +50,7 @@ public class MasterDataInitializer implements CommandLineRunner {
         ensureRole("ROLE_FAMILY_MEMBER");
 
         // 2. Asegurar usuario administrador del sistema (sin familia fija — acceso global)
-        ensureSystemAdmin("william@integrity.family", "William Lopez", "admin123", adminRole);
+        ensureSystemAdmin(adminEmail, "William Lopez", adminInitialPassword, adminRole);
 
         // 3. Sembrar Banco de Preguntas (datos maestros globales)
         seedQuestions();
@@ -63,24 +70,26 @@ public class MasterDataInitializer implements CommandLineRunner {
      * [MULTI-TENANT] Asegura que el administrador del sistema exista.
      * El administrador global NO pertenece a ninguna familia específica —
      * FamilySecurityEvaluator le concede acceso de lectura a todos los nodos.
-     * Si ya existe con familia asignada, se preserva esa asignación.
+     * Si ya existe, NUNCA sobrescribe su contraseña ni su family_id.
+     * Si no existe, requiere ADMIN_INITIAL_PASSWORD (sin contraseña fija en el repo).
      */
     private void ensureSystemAdmin(String email, String fullName, String rawPassword, Role role) {
         userRepository.findByEmailIgnoreCase(email).ifPresentOrElse(
             user -> {
-                // Solo actualizar password y rol — NUNCA tocar family_id existente
-                user.setPasswordHash(passwordEncoder.encode(rawPassword));
-                user.setFullName(fullName);
-                user.setEnabled(true);
+                // Preservar siempre passwordHash, enabled y family_id de un admin existente.
                 if (user.getRoles() == null) user.setRoles(new java.util.ArrayList<>());
                 if (user.getRoles().stream().noneMatch(r -> r.getName().equals(role.getName()))) {
                     user.getRoles().add(role);
+                    userRepository.save(user);
                 }
-                userRepository.save(user);
                 log.info(">>>> [SYSTEM] Admin del sistema verificado: {} — familia: {}",
                         email, user.getFamily() != null ? user.getFamily().getFamilyCode() : "GLOBAL");
             },
             () -> {
+                if (rawPassword == null || rawPassword.isBlank()) {
+                    log.warn(">>>> [SYSTEM] Admin {} no existe y ADMIN_INITIAL_PASSWORD no está definida; se omite creación.", email);
+                    return;
+                }
                 // Crear admin global sin familia — podrá acceder a todas por su ROLE_ADMIN
                 User newAdmin = User.builder()
                         .email(email)

@@ -12,12 +12,18 @@ spring:
       initialization-fail-timeout: 60000
       connection-timeout: 30000
       validation-timeout: 5000
-      leak-detection-threshold: 2000
+      leak-detection-threshold: 60000
   jpa:
     hibernate:
-      ddl-auto: update
+      # Flyway gestiona el esquema; evitar ddl-auto=update en produccion.
+      # Se puede sobreescribir con SPRING_JPA_HIBERNATE_DDL_AUTO=validate en ensayos.
+      ddl-auto: none
     open-in-view: false
     show-sql: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
   rabbitmq:
     host: ${SPRING_RABBITMQ_HOST}
     port: ${SPRING_RABBITMQ_PORT}

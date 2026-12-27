@@ -3,7 +3,7 @@ builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"
 
 [deploy]
-startCommand = "java -Xmx512m -Dfile.encoding=UTF-8 -Dspring.profiles.active=railway -jar app.jar"
+# Perfil y arranque definidos en backend/Dockerfile (SPRING_PROFILES_ACTIVE=prod)
 healthcheckPath = "/actuator/health"
 healthcheckTimeout = 120
 restartPolicyType = "ON_FAILURE"

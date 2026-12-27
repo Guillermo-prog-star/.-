@@ -247,7 +247,7 @@ docker compose up -d db rabbitmq
 | Evento | Workflow | Qué hace |
 |---|---|---|
 | Push/PR → `main` o `principal` con cambios en `backend/` | `quality.yml` | Tests + JaCoCo (umbral **65% líneas**, `jacoco:check` con `haltOnFailure`; ver `<jacoco.line.coverage.min>` en `pom.xml`) + SonarCloud |
-| **Push → `principal`** | **Railway (integración GitHub)** | **Despliegue real a producción del backend.** Railway construye desde `/backend` (`backend/railway.toml` + `backend/Dockerfile`, perfil `prod`). No espera a `quality.yml`: un push con tests rotos igual se despliega |
+| **Push → `principal`** | **Railway (integración GitHub)** | **Despliegue real a producción del backend.** Railway construye desde `/backend` (`backend/railway.toml` + `backend/Dockerfile`, perfil `prod`). Con **"Wait for CI" activado (2026-12-27)**: Railway espera a que pasen los checks de GitHub Actions antes de construir; si `quality.yml` falla, no despliega. Solo cubre pushes que tocan `backend/` (los demás no disparan CI) |
 | Push → `main` con cambios en `backend/` | `deploy-backend.yml` | Tests + `railway up` — redundante desde el cutover (runbook E.5) |
 | Push → `main` con cambios en `if-frontend/` | `deploy-frontend.yml` | Deploy a Vercel |
 

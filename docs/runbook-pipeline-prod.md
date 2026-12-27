@@ -9,8 +9,11 @@
 > `api.integrityfamily.online` asignado; `/actuator/health` → `UP` (DB `UP`); web
 > `integrityfamily.online` → `www.` → 200.
 >
-> - **Push a `principal` = despliegue a producción.** Railway no espera al CI (`quality.yml`): si los
->   tests fallan, igual despliega. Pendiente: activar en Railway la espera de los checks de GitHub.
+> - **Push a `principal` = despliegue a producción.** Railway no esperaba al CI (`quality.yml`): si los
+>   tests fallan, igual despliega. ✅ 2026-12-27: activado **"Wait for CI"** en Railway (`if-backend` →
+>   Configuración → Fuente); el permiso de checks de la app de Railway en GitHub ya estaba aceptado.
+>   Desde ahora un push que toca `backend/` despliega solo si `quality.yml` pasa. Pendiente: confirmarlo
+>   en el primer push real a `backend/` (Despliegues debe mostrar la espera).
 > - `main` **ya no es la rama de producción**; el plan original de D.3 (rama `main`) quedó superado.
 > - ✅ **Flyway en prod = V117** (verificado 2026-12-27 en Railway → MySQL → Base de datos: V113–V117
 >   `success = 1`, instaladas 2026-12-27 04:0x). Consulta correcta:

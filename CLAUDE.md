@@ -11,7 +11,7 @@ Proyecto de transformación familiar con IA adaptativa. Backend Spring Boot + Fr
 |---|---|
 | Backend | Java 17 · Spring Boot 3.4.3 · Maven |
 | Frontend | Angular 17.3 · TypeScript 5.4 · NGINX |
-| Base de datos | MySQL 8.4 · Flyway (V1→V116, huecos en V61 y V88) |
+| Base de datos | MySQL 8.4 · Flyway (V1→V117, huecos en V61 y V88) |
 | Mensajería | RabbitMQ 3 (CloudAMQP en prod) |
 | IA | Claude API (Anthropic) vía `ClaudeAiService` |
 | Auth | JWT (jjwt 0.12.6) + Spring Security |
@@ -33,7 +33,7 @@ if-full/
 │   │   └── [45 módulos]/     # Ver mapa de módulos abajo
 │   ├── src/test/             # ~199 clases de test (JUnit 5 + Mockito strict)
 │   └── src/main/resources/
-│       └── db/migration/     # Migraciones Flyway V1–V116 (114 archivos; faltan V61, V88)
+│       └── db/migration/     # Migraciones Flyway V1–V117 (115 archivos; faltan V61, V88)
 ├── if-frontend/              # Angular SPA (Puerto 4200)
 ├── scripts/
 │   ├── backup-mysql.sh       # Backup con rotación
@@ -297,7 +297,9 @@ Dashboard: https://sonarcloud.io/project/overview?id=Guillermo-prog-star_if-full
 - V114 — `sprint_dailies.attempt_status` (VARCHAR NULL, enum `AttemptStatus`: `NO_OPPORTUNITY`/`NOT_ATTEMPTED`/`ATTEMPTED_UNFAVORABLE`/`ATTEMPTED_FAVORABLE`): separa en el check-in diario "no hubo oportunidad" de "no se intentó" y de "intentado sin resultado favorable" (antes mezclados en texto libre). NULL = no respondido, sin backfill.
 - V115 — ADR-018 (aprobado): `journal_entries.interpretation`, `alternative_explanation`, `body_signal` (TEXT NULL) y `explicit_responses` (JSON NULL, mapa `JournalStep` → `ExplicitResponse`: `NONE_NOTICED`/`UNKNOWN`/`DECLINED`/`NOT_HELPFUL`; `NOT_HELPFUL` solo en `REFLECTION`/`LEARNING`). Separa lo observado de lo interpretado; ausencia de clave = no respondido. `POST /api/journal` acepta además `visibility` (por defecto PRIVATE) y `perceivedEventKey`, y valida pertenencia a la familia. No altera ICF, riesgo ni Ruta de Conciencia.
 - V116 — `sprint_mission_participants` (ADR-019 punto 3): aceptación por participante en misiones de sprint, eje separado de `SprintMission.status`. Misión con participantes = activa solo si todos `ACCEPTED`; no activa no se puede completar (409 `MISSION_NOT_ACCEPTED`) y sale del denominador de cumplimiento. Cada persona responde por la suya (`OBSERVED`); por un miembro sin email (no puede iniciar sesión) otro registra `TOLD_BY_OTHER`. Sin participantes = comportamiento anterior, sin backfill. Servicio: `MissionParticipationService`; endpoints `PUT /api/sprints/{sprintId}/missions/{missionId}/participants` y `.../participants/{memberId}/response`.
-- Última migración: **V116**. Próximo número disponible: **V117** (verificar con `ls src/main/resources/db/migration/ | sort -V | tail -1` antes de crear una nueva).
+- V117 — formaliza `evaluations.inc` (DOUBLE NULL) y `family_documentaries.pillar_id` (BIGINT NULL), que solo existían vía `ddl-auto=update`; detectadas en el ensayo de migración de prod (V67→V116) con `ddl-auto=none`. Idempotente (procedure sobre `information_schema`). Acompaña a `scripts/pre-deploy-v67-to-v117-produccion.sql`, que alinea la deriva de la imagen `v1.1.9` sin tocar migraciones históricas.
+- **Producción aplicó V68→V117 el 2026-12-27** (todas `success = 1`). Para consultar la versión en prod usar `ORDER BY installed_rank DESC`, no `MAX(version)`: la columna es VARCHAR y `'99' > '117'`.
+- Última migración: **V117**. Próximo número disponible: **V118** (verificar con `ls src/main/resources/db/migration/ | sort -V | tail -1` antes de crear una nueva).
 
 ---
 

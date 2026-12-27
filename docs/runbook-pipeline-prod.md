@@ -12,11 +12,16 @@
 > - **Push a `principal` = despliegue a producción.** Railway no espera al CI (`quality.yml`): si los
 >   tests fallan, igual despliega. Pendiente: activar en Railway la espera de los checks de GitHub.
 > - `main` **ya no es la rama de producción**; el plan original de D.3 (rama `main`) quedó superado.
-> - No verificado desde el repo: versión Flyway efectiva en prod tras el salto V67→V117 (`de9fd40`
->   trae el script pre-deploy), ni si se hicieron las Fases B y C. Confirmar con
->   `SELECT MAX(version) FROM flyway_schema_history WHERE success = 1;`.
-> - Tras desplegar `0e14f8c`: cambiar a mano la contraseña del admin (el arranque anterior la
->   restablecía a un valor público en el repo; el arreglo ya no la toca, pero tampoco la cambia).
+> - ✅ **Flyway en prod = V117** (verificado 2026-12-27 en Railway → MySQL → Base de datos: V113–V117
+>   `success = 1`, instaladas 2026-12-27 04:0x). Consulta correcta:
+>   `SELECT version, description, success, installed_on FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 5;`
+>   — **no** usar `MAX(version)`: la columna es VARCHAR y devuelve `99`.
+> - ✅ Fases B y C: según `de9fd40`, el salto se ensayó sobre una copia real de prod (`prod_rehearsal`):
+>   49 migraciones V67→V117, 0 tablas/columnas faltantes, `/actuator/health` UP. Antes se aplicó
+>   `scripts/pre-deploy-v67-to-v117-produccion.sql`.
+> - ✅ Contraseña del admin: `0e14f8c` evita que el arranque la restablezca a un valor público del repo;
+>   el hash se reemplazó en `users.password_hash` (1 fila) el 2026-12-27 y el login con la clave nueva
+>   funciona.
 > - Rollback hoy: Deployments → historial → despliegue anterior → *Redeploy* (la imagen `v1.1.9` de
 >   Docker Hub ya no es el punto de vuelta).
 

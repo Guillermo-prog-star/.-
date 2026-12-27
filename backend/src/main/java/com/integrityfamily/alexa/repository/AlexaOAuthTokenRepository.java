@@ -18,4 +18,6 @@ public interface AlexaOAuthTokenRepository extends JpaRepository<AlexaOAuthToken
     @Modifying
     @Query("UPDATE AlexaOAuthToken t SET t.accessToken = :newToken, t.expiresAt = :expiresAt WHERE t.refreshToken = :refreshToken AND t.revoked = false")
     int rotateAccessToken(String refreshToken, String newToken, long expiresAt);
+
+    long deleteByUserId(Long userId);
 }

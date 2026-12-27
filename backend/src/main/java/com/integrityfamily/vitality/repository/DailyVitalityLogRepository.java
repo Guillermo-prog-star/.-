@@ -15,4 +15,7 @@ public interface DailyVitalityLogRepository extends JpaRepository<DailyVitalityL
 
     List<DailyVitalityLog> findByFamilyMemberIdAndLogDateBetweenOrderByLogDateAsc(
             Long familyMemberId, LocalDate from, LocalDate to);
+
+    java.util.List<DailyVitalityLog> findByFamilyMemberIdOrderByLogDateAsc(Long familyMemberId);
+    long deleteByFamilyMemberId(Long familyMemberId);
 }

@@ -37,4 +37,7 @@ public interface BiographyAnswerRepository extends JpaRepository<BiographyAnswer
     List<BiographyAnswer> findPerspectivesVisibleToMember(@Param("familyId") Long familyId,
                                                            @Param("perceivedEventKey") String perceivedEventKey,
                                                            @Param("viewerMemberId") Long viewerMemberId);
+
+    java.util.List<BiographyAnswer> findByMemberIdOrderByCreatedAtAsc(Long memberId);
+    long deleteByMemberId(Long memberId);
 }

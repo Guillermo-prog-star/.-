@@ -9,4 +9,6 @@ import java.util.List;
 @Repository
 public interface PrivateJournalRepository extends JpaRepository<PrivateJournalEntry, Long> {
     List<PrivateJournalEntry> findByUserIdOrderByCreatedAtDesc(Long userId);
+
+    long deleteByUserId(Long userId);
 }

@@ -24,4 +24,7 @@ public interface CriticalDayRepository extends JpaRepository<CriticalDay, Long> 
            "     OR c.memberId = :viewerMemberId) " +
            "ORDER BY c.createdAt DESC")
     List<CriticalDay> findVisibleToMember(@Param("familyId") Long familyId, @Param("viewerMemberId") Long viewerMemberId);
+
+    java.util.List<CriticalDay> findByMemberIdOrderByCreatedAtAsc(Long memberId);
+    long deleteByMemberId(Long memberId);
 }

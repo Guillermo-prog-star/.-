@@ -40,6 +40,15 @@ public class EmotionalContentEngineService {
      */
     @Transactional
     public EmotionalInferenceDto processReflection(Long stimulusId, ReflectionRequest request) {
+        return processReflection(stimulusId, request, true);
+    }
+
+    /**
+     * @param aiAllowed false si la persona no autorizó la IA (IF-P01 I03): la reflexión no se
+     *                  envía al proveedor y se usa directamente el análisis determinista.
+     */
+    @Transactional
+    public EmotionalInferenceDto processReflection(Long stimulusId, ReflectionRequest request, boolean aiAllowed) {
         log.info("🧠 [EMOTIONAL-ENGINE] Iniciando análisis reflexivo para Estímulo ID: {} | Miembro ID: {}", stimulusId, request.memberId());
 
         Family family = familyRepository.findById(request.familyId())
@@ -113,6 +122,9 @@ public class EmotionalContentEngineService {
         // 3. Ejecutar inferencia AI — LIGHTWEIGHT: siempre usa el proveedor más barato disponible
         AiProvider aiProvider = aiProviderSelector.selectProvider(TaskType.LIGHTWEIGHT);
         try {
+            if (!aiAllowed) {
+                throw new IllegalStateException("AI_CONSENT_NOT_GRANTED");
+            }
             jsonResponse = aiProvider.generateRawResponse(prompt).trim();
 
             // Limpieza de envoltura Markdown en JSON
@@ -127,7 +139,11 @@ public class EmotionalContentEngineService {
             inference = mapJsonNodeToDto(node);
 
         } catch (Exception e) {
-            log.warn("❌ Falla en la inferencia real de Claude, aplicando Fallback Adaptativo Híbrido (SDD).");
+            if (aiAllowed) {
+                log.warn("❌ Falla en la inferencia real de Claude, aplicando Fallback Adaptativo Híbrido (SDD).");
+            } else {
+                log.info("[EMOTIONAL-ENGINE] Sin consentimiento de IA: análisis determinista, la reflexión no sale al proveedor.");
+            }
             
             // Construir fallback inteligente según palabras clave de la reflexión
             String text = request.reflection().toLowerCase();

@@ -10,4 +10,6 @@ import java.util.Optional;
 public interface MemberIdentityProfileRepository extends JpaRepository<MemberIdentityProfile, Long> {
 
     Optional<MemberIdentityProfile> findByMemberId(Long memberId);
+
+    long deleteByMemberId(Long memberId);
 }

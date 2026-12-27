@@ -47,6 +47,7 @@ class ChatControllerTest {
     @MockitoBean AiService                     aiService;
     @MockitoBean SecurityValidator             securityValidator;
     @MockitoBean ConversationSessionService    conversationSessionService;
+    @MockitoBean com.integrityfamily.privacy.service.AiConsentService aiConsentService;
     @MockitoBean com.integrityfamily.security.JwtAuthenticationFilter jwtAuthFilter;
     @MockitoBean com.integrityfamily.security.TenantInterceptor       tenantInterceptor;
 
@@ -108,6 +109,22 @@ class ChatControllerTest {
                     .content("{\"familyId\":99,\"message\":\"test\"}")
                     .principal(() -> "user@test.com"))
                     .andExpect(status().isNotFound());
+        }
+
+        @Test
+        @DisplayName("sin consentimiento de IA → 403 AI_CONSENT_REQUIRED y la IA no recibe el mensaje")
+        void withoutAiConsent_returns403() throws Exception {
+            Mockito.doThrow(new com.integrityfamily.common.exception.BusinessException(
+                            "Autoriza la IA", "AI_CONSENT_REQUIRED", org.springframework.http.HttpStatus.FORBIDDEN))
+                    .when(aiConsentService).requireAiConsent(eq(1L), any());
+
+            mockMvc.perform(post("/api/chat/send/legacy")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"familyId\":1,\"message\":\"Hola\"}")
+                    .principal(() -> "user@test.com"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("AI_CONSENT_REQUIRED"));
+            Mockito.verifyNoInteractions(aiService);
         }
     }
 

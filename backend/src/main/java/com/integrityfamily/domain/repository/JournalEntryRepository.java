@@ -27,4 +27,7 @@ public interface JournalEntryRepository extends JpaRepository<JournalEntry, Long
            "     OR j.member.id = :viewerMemberId) " +
            "ORDER BY j.createdAt DESC")
     List<JournalEntry> findVisibleToMember(@Param("familyId") Long familyId, @Param("viewerMemberId") Long viewerMemberId);
+
+    List<JournalEntry> findByMemberIdOrderByCreatedAtAsc(Long memberId);
+    long deleteByMemberId(Long memberId);
 }

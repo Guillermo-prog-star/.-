@@ -23,13 +23,18 @@ public class ChatWebSocketController {
 
     private final AiService aiService;
     private final FamilyRepository familyRepository;
+    private final com.integrityfamily.common.security.SecurityValidator securityValidator;
+    private final com.integrityfamily.privacy.service.AiConsentService aiConsentService;
     private final NotificationWebSocketService webSocketService;
 
     @MessageMapping("/chat.send")
-    public void handleChatMessage(@Payload ChatWebSocketRequest request) {
+    public void handleChatMessage(@Payload ChatWebSocketRequest request, java.security.Principal principal) {
         log.info("💬 [CHAT-WS] Mensaje recibido de la familia {}: {}", request.getFamilyId(), request.getMessage());
         
         try {
+            // Misma regla que el chat HTTP: dueño de la familia y consentimiento de IA (IF-P01 I03).
+            securityValidator.validateFamilyOwnership(request.getFamilyId(), principal);
+            aiConsentService.requireAiConsent(request.getFamilyId(), principal);
             Family family = familyRepository.findById(request.getFamilyId())
                     .orElseThrow(() -> new BusinessException("Familia no encontrada", "FAMILY_NOT_FOUND", HttpStatus.NOT_FOUND));
 

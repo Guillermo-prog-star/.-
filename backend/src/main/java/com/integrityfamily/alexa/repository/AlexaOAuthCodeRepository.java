@@ -16,4 +16,6 @@ public interface AlexaOAuthCodeRepository extends JpaRepository<AlexaOAuthCode, 
     @Modifying
     @Query("DELETE FROM AlexaOAuthCode c WHERE c.expiresAt < :now")
     void deleteExpired(long now);
+
+    long deleteByUserId(Long userId);
 }

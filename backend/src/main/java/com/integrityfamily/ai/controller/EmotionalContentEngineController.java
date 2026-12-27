@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.*;
 public class EmotionalContentEngineController {
 
     private final EmotionalContentEngineService service;
+    private final com.integrityfamily.common.security.SecurityValidator securityValidator;
+    private final com.integrityfamily.privacy.service.AiConsentService aiConsentService;
 
     @GetMapping("/active")
     @Operation(summary = "Obtener estímulo reflexivo activo", description = "Retorna el estímulo activo del día para la familia (video de Historias Invisibles).")
@@ -29,10 +31,14 @@ public class EmotionalContentEngineController {
     @Operation(summary = "Procesar reflexión introspectiva familiar", description = "Recibe la reflexión del miembro, corre el análisis cognitivo con la IA y devuelve los indicadores del veredicto relacional.")
     public ApiResponse<EmotionalInferenceDto> processReflection(
             @PathVariable Long id,
-            @RequestBody ReflectionRequest request
+            @RequestBody ReflectionRequest request,
+            java.security.Principal principal
     ) {
+        securityValidator.validateFamilyOwnership(request.familyId(), principal);
+        // Sin consentimiento de IA la reflexión se analiza con el motor determinista, sin salir al proveedor.
+        boolean aiAllowed = aiConsentService.isAiAllowed(request.familyId(), principal);
         try {
-            return ApiResponse.ok(service.processReflection(id, request));
+            return ApiResponse.ok(service.processReflection(id, request, aiAllowed));
         } catch (Exception e) {
             return ApiResponse.error("Error procesando reflexión con el nodo central: " + e.getMessage());
         }

@@ -143,6 +143,19 @@ class EmotionalContentEngineServiceTest {
         }
 
         @Test
+        @DisplayName("sin consentimiento de IA → la reflexión no se envía al proveedor; análisis determinista guardado")
+        void withoutAiConsent_neverCallsProvider() {
+            stubHappyPath();
+
+            EmotionalInferenceDto result = service.processReflection(STIM_ID, req, false);
+
+            assertThat(result).isNotNull();
+            assertThat(result.feedback()).isNotBlank();
+            verify(aiProvider, never()).generateRawResponse(any());
+            verify(reflectiveSessionRepository).save(any(ReflectiveSession.class));
+        }
+
+        @Test
         @DisplayName("AI retorna JSON válido → valores mapeados correctamente, sesión guardada")
         void validAiJson_mappedAndSaved() {
             stubHappyPath();

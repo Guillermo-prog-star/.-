@@ -39,6 +39,7 @@ public class ChatController {
     private final AiService aiService;
     private final SecurityValidator securityValidator;
     private final ConversationSessionService conversationSessionService;
+    private final com.integrityfamily.privacy.service.AiConsentService aiConsentService;
 
     @GetMapping("/family/{familyId}")
     public ApiResponse<List<com.integrityfamily.domain.repository.ChatMessageSummary>> getHistory(@PathVariable Long familyId, Principal principal) {
@@ -51,6 +52,7 @@ public class ChatController {
     @PostMapping("/send/legacy")
     public ApiResponse<ChatMessage> sendMessageLegacy(@RequestBody ChatRequest request, Principal principal) {
         securityValidator.validateFamilyOwnership(request.getFamilyId(), principal);
+        aiConsentService.requireAiConsent(request.getFamilyId(), principal);
         Family family = familyRepository.findById(request.getFamilyId())
                 .orElseThrow(() -> new NotFoundException("Familia no encontrada"));
         return ApiResponse.ok(aiService.chat(request.getMessage(), family, request.getMemberId()));
@@ -111,6 +113,7 @@ public class ChatController {
     public ApiResponse<ChatMessage> sendMessageWithContext(
             @RequestBody ChatRequestV2 request, Principal principal) {
         securityValidator.validateFamilyOwnership(request.getFamilyId(), principal);
+        aiConsentService.requireAiConsent(request.getFamilyId(), principal);
         Family family = familyRepository.findById(request.getFamilyId())
                 .orElseThrow(() -> new NotFoundException("Familia no encontrada"));
         return ApiResponse.ok(

@@ -13,4 +13,6 @@ public interface UserJournalRepository extends JpaRepository<UserJournal, Long> 
     List<UserJournal> findByUserOrderByCreatedAtDesc(User user);
     
     List<UserJournal> findByUserIdOrderByCreatedAtDesc(Long userId);
+
+    long deleteByUserId(Long userId);
 }

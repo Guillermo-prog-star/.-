@@ -19,4 +19,7 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
 
     @Query("SELECT m.content FROM ChatMessage m WHERE m.sessionId = :sessionId AND m.ai = false ORDER BY m.createdAt ASC")
     List<String> findUserMessageContentsBySessionId(@Param("sessionId") Long sessionId);
+
+    java.util.List<ChatMessage> findByMemberIdOrderByCreatedAtAsc(Long memberId);
+    long deleteByMemberId(Long memberId);
 }

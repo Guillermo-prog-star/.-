@@ -11,7 +11,7 @@ Proyecto de transformación familiar con IA adaptativa. Backend Spring Boot + Fr
 |---|---|
 | Backend | Java 17 · Spring Boot 3.4.3 · Maven |
 | Frontend | Angular 17.3 · TypeScript 5.4 · NGINX |
-| Base de datos | MySQL 8.4 · Flyway (V1→V117, huecos en V61 y V88) |
+| Base de datos | MySQL 8.4 · Flyway (V1→V118, huecos en V61 y V88) |
 | Mensajería | RabbitMQ 3 (CloudAMQP en prod) |
 | IA | Claude API (Anthropic) vía `ClaudeAiService` |
 | Auth | JWT (jjwt 0.12.6) + Spring Security |
@@ -33,7 +33,7 @@ if-full/
 │   │   └── [45 módulos]/     # Ver mapa de módulos abajo
 │   ├── src/test/             # ~199 clases de test (JUnit 5 + Mockito strict)
 │   └── src/main/resources/
-│       └── db/migration/     # Migraciones Flyway V1–V117 (115 archivos; faltan V61, V88)
+│       └── db/migration/     # Migraciones Flyway V1–V118 (116 archivos; faltan V61, V88)
 ├── if-frontend/              # Angular SPA (Puerto 4200)
 ├── scripts/
 │   ├── backup-mysql.sh       # Backup con rotación
@@ -105,6 +105,7 @@ if-full/
 | `participation` | ParticipationService — gamificación y participación |
 | `feedback` | FeedbackService — feedback de miembros |
 | `myspace` | Espacio personal de cada miembro |
+| `privacy` | Derechos de la persona sobre sus datos (IF-P01): `AiConsentService` (consentimiento individual `AI_PROCESSING`), `PersonalDataExportService` (`GET /api/me/data-export`), `WithdrawalService` (`POST /api/me/withdrawal` con `{"confirmation":"RETIRARME"}`). Todo se resuelve del principal, nunca de ids del cliente |
 | `agenda` | FamilyAgendaService — vista "Qué me toca" (Ahora / Esta semana / En espera) sobre misiones del sprint activo y tareas con fecha de planes aceptados; solo lectura, `GET /api/families/{id}/agenda` (ver `docs/metodo-cotidiano-familiar.md`) |
 
 ### Analytics e Inteligencia
@@ -298,8 +299,9 @@ Dashboard: https://sonarcloud.io/project/overview?id=Guillermo-prog-star_if-full
 - V115 — ADR-018 (aprobado): `journal_entries.interpretation`, `alternative_explanation`, `body_signal` (TEXT NULL) y `explicit_responses` (JSON NULL, mapa `JournalStep` → `ExplicitResponse`: `NONE_NOTICED`/`UNKNOWN`/`DECLINED`/`NOT_HELPFUL`; `NOT_HELPFUL` solo en `REFLECTION`/`LEARNING`). Separa lo observado de lo interpretado; ausencia de clave = no respondido. `POST /api/journal` acepta además `visibility` (por defecto PRIVATE) y `perceivedEventKey`, y valida pertenencia a la familia. No altera ICF, riesgo ni Ruta de Conciencia.
 - V116 — `sprint_mission_participants` (ADR-019 punto 3): aceptación por participante en misiones de sprint, eje separado de `SprintMission.status`. Misión con participantes = activa solo si todos `ACCEPTED`; no activa no se puede completar (409 `MISSION_NOT_ACCEPTED`) y sale del denominador de cumplimiento. Cada persona responde por la suya (`OBSERVED`); por un miembro sin email (no puede iniciar sesión) otro registra `TOLD_BY_OTHER`. Sin participantes = comportamiento anterior, sin backfill. Servicio: `MissionParticipationService`; endpoints `PUT /api/sprints/{sprintId}/missions/{missionId}/participants` y `.../participants/{memberId}/response`.
 - V117 — formaliza `evaluations.inc` (DOUBLE NULL) y `family_documentaries.pillar_id` (BIGINT NULL), que solo existían vía `ddl-auto=update`; detectadas en el ensayo de migración de prod (V67→V116) con `ddl-auto=none`. Idempotente (procedure sobre `information_schema`). Acompaña a `scripts/pre-deploy-v67-to-v117-produccion.sql`, que alinea la deriva de la imagen `v1.1.9` sin tocar migraciones históricas.
+- V118 — `consents.purpose` agrega `AI_PROCESSING` (IF-P01, I03): consentimiento **individual y revocable** para que la IA procese lo que la persona le envía expresamente. Lo otorga/revoca solo la propia persona (`granted_by_email` = principal) en `GET/POST/DELETE /api/me/ai-consent`. Sin él: `POST /api/chat/send`, `/send/legacy` y el chat WebSocket responden 403 `AI_CONSENT_REQUIRED`; las reflexiones (`/api/emotional-engine/{id}/reflect`) se analizan con el motor determinista sin salir al proveedor. `ROLE_ADMIN` exento (operador, no participante). El retiro (`WithdrawalService`) **borra** lo escrito por la persona (diario, biografía, bitácoras privadas, vitalidad, días críticos, reflexiones, perfil de identidad, sus mensajes de chat), **revoca** sus consentimientos y **anonimiza** (no borra) sus filas de `family_members` y `users`, porque las referencian acuerdos/planes de la familia por FK. Conserva los datos compartidos de la familia y la auditoría con el email original (prueba de consentimiento) — criterio sujeto a D01. Pendiente: eliminación de la familia completa y UI en el frontend.
 - **Producción aplicó V68→V117 el 2026-12-27** (todas `success = 1`). Para consultar la versión en prod usar `ORDER BY installed_rank DESC`, no `MAX(version)`: la columna es VARCHAR y `'99' > '117'`.
-- Última migración: **V117**. Próximo número disponible: **V118** (verificar con `ls src/main/resources/db/migration/ | sort -V | tail -1` antes de crear una nueva).
+- Última migración: **V118**. Próximo número disponible: **V119** (verificar con `ls src/main/resources/db/migration/ | sort -V | tail -1` antes de crear una nueva).
 
 ---
 

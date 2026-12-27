@@ -23,4 +23,7 @@ public interface ReflectiveSessionRepository extends JpaRepository<ReflectiveSes
      * Obtiene si un miembro ya reflexionó sobre un estímulo particular para prevenir duplicaciones.
      */
     Optional<ReflectiveSession> findFirstByFamilyIdAndMemberIdAndStimulusId(Long familyId, Long memberId, Long stimulusId);
+
+    java.util.List<ReflectiveSession> findByMemberIdOrderByCreatedAtAsc(Long memberId);
+    long deleteByMemberId(Long memberId);
 }
